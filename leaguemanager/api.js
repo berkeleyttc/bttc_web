@@ -1,7 +1,7 @@
 /**
  * `api.js` -- the League Manager's only network module.
  *
- * `bttc_api/helpers/errors.py:28` says *"bttc_web/leaguemanager/api.js mirrors this
+ * `bttc_api/helpers/errors.py` says *"bttc_web/leaguemanager/api.js mirrors this
  * table"*. It said so for two sessions before this file existed: session 4 recorded
  * that the obligation was real but had nothing to update, and session 5 left it. This
  * file is what makes that sentence true, so `errors.py` needs no re-wording.
@@ -39,11 +39,11 @@ export const DEFAULT_BASE_URL = '/.netlify/functions/api';
 /**
  * The operator token header.
  *
- * `netlify/functions/api.js:197` already forwards it -- lower-case in, `X-User-Auth`
+ * `netlify/functions/api.js` already forwards it -- lower-case in, `X-User-Auth`
  * out -- so **auth needs no proxy change**. Ticket 04 spotted the hook as unused; it is
  * the seam ticket 13 took.
  *
- * Note the proxy's `Access-Control-Allow-Headers` (`:149`) advertises only
+ * Note the proxy's `Access-Control-Allow-Headers` advertises only
  * `Content-Type, Authorization` and does **not** list this header. That is not a bug to
  * fix: this app is same-origin with the proxy, so no preflight is ever issued. Adding
  * it would only matter to a cross-origin caller, of which there are none.
@@ -58,8 +58,7 @@ export const AUTH_HEADER = 'x-user-auth';
  * publish, so contention has to surface there rather than at the real one.
  *
  * `session_id` rides as a **query parameter**. The proxy forwards the query string
- * verbatim (`netlify/functions/api.js:178-183`) but only a curated header set
- * (`:189-199`), so a header would have cost a change to shared `bttc_web`
+ * verbatim but only a curated header set, so a header would have cost a change to shared `bttc_web`
  * infrastructure to buy nothing. A body field would have forced the check out of the
  * FastAPI dependency and into every handler.
  *
@@ -273,12 +272,6 @@ export async function rereadAfterSave(read, apply) {
   }
 }
 
-/** True when someone else holds the lease.  Carries `extras.holder`. */
-export function isLeaseConflict(err) {
-  return err instanceof ApiError
-    && (err.code === 'LEASE_HELD' || err.code === 'LEASE_REQUIRED');
-}
-
 /**
  * **`NO_CHANGES` is a 200.**
  *
@@ -322,7 +315,7 @@ async function readBody(response) {
 /**
  * Turn a non-2xx response into an `ApiError`.
  *
- * `main.py:101-123`'s flattening handler gives every registered failure a **flat**
+ * `main.py`'s flattening handler gives every registered failure a **flat**
  * body: `{"detail": "...", "code": "...", ...extras}`. No envelope, no `success` field,
  * no nested `error` object. Three shapes arrive with **no `code` at all** and each
  * needs its own branch:
@@ -383,8 +376,7 @@ export function createClient({
       if (token) headers[AUTH_HEADER] = token;
     }
     const init = { method, headers };
-    // The proxy drops bodies on anything but POST and PUT
-    // (netlify/functions/api.js:204-206), so nothing here may rely on a DELETE body.
+    // The proxy drops bodies on anything but POST and PUT, so nothing here may rely on a DELETE body.
     if (body !== undefined) init.body = JSON.stringify(body);
 
     let response;
@@ -412,8 +404,7 @@ export function createClient({
   return {
     // --- identity ----------------------------------------------------------
     // POST /rr/login is the ONE call that sends no operator token: it is what
-    // issues one. It is reachable unauthenticated through the proxy by design
-    // (netlify/functions/api.js:80).
+    // issues one. It is reachable unauthenticated through the proxy by design.
     login: (phoneNumber, token) =>
       request('POST', '/rr/login', { body: { phone_number: phoneNumber, token }, auth: false }),
 
@@ -447,8 +438,6 @@ export function createClient({
       request('POST', '/rr/lock', { body: { ...ev(eventId), session_id: getSessionId() } }),
     takeoverLock: (eventId) =>
       request('POST', '/rr/lock/takeover', { body: { ...ev(eventId), session_id: getSessionId() } }),
-    releaseLock: (eventId) =>
-      request('POST', '/rr/lock/release', { body: { ...ev(eventId), session_id: getSessionId() } }),
 
     // --- member creation (not gated: it touches no event) -------------------
     // Returns {user_id} and NO possible_duplicates -- the duplicate warning is
@@ -484,7 +473,7 @@ export function createClient({
      *
      * **`announcement_notes: null` is load-bearing and must not be dropped.**
      * `UpdateEventRequest` declares it `Optional[str] = ''`, not `None`, and
-     * `event_service.py:225-226` writes it whenever it `is not None` -- so **omitting
+     * `event_service.py` writes it whenever it `is not None` -- so **omitting
      * the field blanks the club's announcement notes.** No endpoint returns the
      * current value (`/events/all` responds with `OpenEventResponse`, which omits it),
      * so the client cannot round-trip it either. Sending an explicit `null` is what
@@ -529,7 +518,7 @@ export function createClient({
      * credential the operator never saw.
      *
      * Why it had to ship: `POST /rr/login` refuses `token == "123456"`
-     * (`bttc_api/helpers/auth_helper.py:180`), and that is the default written for
+     * (`bttc_api/helpers/auth_helper.py`), and that is the default written for
      * every member who signs up without supplying one *and* for every walk-in the desk
      * creates, so a member promoted to director after cutover could not sign in and the
      * desk had no way to fix it.

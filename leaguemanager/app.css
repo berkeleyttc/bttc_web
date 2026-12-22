@@ -29,7 +29,7 @@
 #lm-app {
 	/* --- the screen entry grid, ticket 23 Q10 rule 2 --------------------------
 	   `print.css` claimed `--lm-sheet-*` and left this half unwritten; the header
-	   comment at `print.css:19` reserves the prefix and this is what claims it.
+	   comment in `print.css` reserves the prefix and this is what claims it.
 
 	   The collision is measured, not hygienic: ticket 09's printed sheet and ticket
 	   20's screen grid BOTH define `--cell-w`, `--cell-half`, `--label-band`,
@@ -88,7 +88,7 @@
 
 /* ═════════════════════════════════════════════════════════ the two login surfaces ══ */
 
-/* Ticket 23 Q15. The COLD gate, on `admin/shell.js:149-186`'s shape. It is the only
+/* Ticket 23 Q15. The COLD gate, on `admin/shell.js`'s shape. It is the only
    place the app is not mounted; after first login the app never unmounts again. */
 #lm-app .lm-gate {
 	max-width: 380px;
@@ -139,7 +139,7 @@
 /* Ticket 19 Q15: `results_stale` and "the draw is out of date" are APP-level, above
    the tab switcher -- not view-level. The forgetting they guard against happens
    BETWEEN screens, so an explanation that vanishes on tab switch is missing from the
-   one place the stale state does damage. Ticket 28 Q10 declined a third. */
+   one place the stale state does damage. The two lease banners sit with them. */
 #lm-app .lm-banners {
 	margin: var(--space-3) 0;
 }
@@ -319,7 +319,7 @@
 
 /* The waitlist segment (ticket 30 Q11): a SEGMENT, not a mode. Hidden entirely when
    empty, which is what `LoadRosterFile`'s `ActivateWaitlist()` did on reload and what
-   the public `roster/` app already ships at `roster.js:871-890`. */
+   the public `roster/` app already ships. */
 #lm-app .lm-waitlist-head {
 	padding: var(--space-3);
 	margin-top: var(--space-4);
@@ -434,19 +434,19 @@
 	white-space: pre-wrap;
 }
 
-/* `css/style.css:358` defines a global, unscoped `.row { display: grid }` for the club
-   site's chrome, and `index.html:22` loads that stylesheet so the League Manager carries
+/* `css/style.css` defines a global, unscoped `.row { display: grid }` for the club
+   site's chrome, and `index.html` loads that stylesheet so the League Manager carries
    the same site nav as every other page. It therefore matches the player rows in this
    tab (`tabs/draw.js`) and in Results (`tabs/results.js`) -- and with no
    `grid-template-columns` it is a ONE-column grid, so every `<td>` lands on its own line.
    The class came verbatim from the design handoff (`League Manager.dc.html:369`), which
    loaded only `_ds/styles.css` and never the club's.
 
-   The class stays rather than being stripped from the two templates: `:753`
-   (`#lm-app .lm-results .row:hover`) uses it as a hook. The layout is restored instead. */
+   The class stays rather than being stripped from the two templates:
+   `#lm-app .lm-results .row:hover` uses it as a hook. The layout is restored instead. */
 #lm-app tr.row {
 	display: table-row;
-	/* `.table td` (ds.css:267) already draws the divider, in the theme's colour. The
+	/* `.table td` in `ds.css` already draws the divider, in the theme's colour. The
 	   site rule's hardcoded #ccc would sit on top of it. */
 	border-bottom: 0;
 }
@@ -473,7 +473,7 @@
 
 /* The first track holds the standings panel, and it CANNOT be a fixed 260px.
    `.lm-panel` is three columns while the operator is typing (`#`, Name, Rtg) and
-   EIGHT once `showResults` turns on (`scores.js:443-446` adds W, GW, GL, Pl, Δ). A
+   EIGHT once `showResults` turns on (it adds W, GW, GL, Pl, Δ). A
    table cannot shrink below its min-content width, so at eight columns it overflowed
    the fixed track and painted across the pill strip and the entry grid beside it --
    measured on the 2026Jul17 replay, where the Δ column landed on top of Group 1's
@@ -528,9 +528,11 @@
 	color: var(--color-bg);
 }
 
-/* 2. BORDER -- selection. It thickens 2px to 3px inside the box, so nothing reflows. */
+/* 2. BORDER -- selection. 3px of ink: the 2px border, and 1px drawn inside it so the pill
+   keeps its size and nothing reflows. */
 #lm-app .lm-pill.lm-sel {
-	border: 3px solid var(--color-text);
+	border-color: var(--color-text);
+	box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 /* 3. OUTLINE + OFFSET -- an invalid cell somewhere in this group.
@@ -868,22 +870,18 @@
  * survived onto paper and Chrome printed six pages for four artifacts.
  *
  * The preview harness was a bare page: the print region and nothing else. The app wraps
- * that region in a shell — the tab
- * strip, the app-level banners, the status bar — and `print.css` never had a shell to
- * hide. Those elements are children of `#lm-app`, so they occupy flow above the print
+ * that region in a shell — the tab strip, the app-level banners, the status bar — and
+ * `print.css` never had a shell to hide. Those elements are children of `#lm-app`, so they occupy flow above the print
  * region and push each sheet a fraction past 11in.
  *
  * These rules live here rather than in `print.css` because they are about **this
  * file's own classes**. `print.css` is byte-verified against the printed oracle and
  * is not edited to hide a screen widget it has never heard of.
- *
- * Keep this block LAST in the file: `css.test.js`'s `@media print` extractor is
- * greedy, and a rule after it would be swallowed.
  */
 @media print {
 	/* THE SITE CHROME. `index.html` renders `#header` and `#footer` as SIBLINGS of the
 	   app root -- inline, because `CLAUDE.md` forbids refactoring navigation into shared
-	   includes -- and `print.css:493` takes `#lm-app` out of flow to escape `body`'s UA
+	   includes -- and `print.css` takes `#lm-app` out of flow to escape `body`'s UA
 	   margin. So the chrome stays in flow at the top of page 1 and prints the club logo
 	   and nav bar across the first score sheet, while every later sheet is clean.
 
@@ -905,7 +903,7 @@
 		display: none;
 	}
 
-	/* `print.css:493` already absolutely positions the app root at the paper corner,
+	/* `print.css` already absolutely positions the app root at the paper corner,
 	   because ticket 09's coordinates are measured from the PAPER and the C# never
 	   sets `OriginAtMargins`. Padding here would shift every one of them. */
 	#lm-app {

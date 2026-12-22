@@ -31,9 +31,6 @@ import {
   matchPairs,
 } from './play-order.js';
 
-/** docs/10 2.5 -- the thumbnail is 3 well / 8 front / 9 back, top to bottom. */
-export const MINI_MAP_RUNS = Object.freeze(['well', 'front', 'back']);
-
 /** TableMapping.cs:174, :177, :190-213. Hardcoded 8/9/3 and it ignores the selected
  *  configuration -- suspected bug `#10`, shipped live and now measured rather than
  *  feared: 37 of 37 published sessions ran shape (3, 8, 9). */
@@ -43,16 +40,6 @@ export const PRINT_WELL_MAX = 3;
 
 /** Declarations.cs:332 -- OpenTableLabel. */
 export const OPEN_TABLE_LABEL = 'open';
-
-/**
- * Player.FullNameTrunc, Player.cs:1461-1471.
- *
- * Latent on every fixture the project owns: the longest real names are 17 and 18
- * characters against a threshold of 20.
- */
-export function fullNameTrunc(fullName) {
-  return fullName.length > 20 ? `${fullName.slice(0, 18)}..` : fullName;
-}
 
 /** Player.cs:1473-1480 -- First + " " + Last[0]. The play-order column uses this. */
 export function firstNameLastInitial(player) {
@@ -75,11 +62,6 @@ export function staircaseCells(n) {
     rows.push(row);
   }
   return rows;
-}
-
-/** Every cell in the staircase is a distinct unordered pair, `N(N-1)/2` of them. */
-export function staircasePairCount(n) {
-  return (n * (n - 1)) / 2;
 }
 
 /**
@@ -294,21 +276,4 @@ export function floorMapHeader({ dateStr, groups, players, tablesUsed, clubTable
     lines.push(`  - ${solution.split('»')[0].replace(/,/g, '').trim()}`);
   }
   return lines;
-}
-
-/** Everything one printed score sheet needs, from a group and the night's allocation. */
-export function scoreSheet({ groupIndex, date, players, groupTables,
-                            numClubTables = TABLES_AVAILABLE }) {
-  const tables = groupTables[groupIndex];
-  return {
-    group: groupIndex + 1,
-    date,
-    players,
-    tables,
-    tableText: tableText(tables),
-    grid: staircaseCells(players.length),
-    playOrder: playOrderLines(players),
-    caption: captionFor(tables),
-    map: miniMapForGroup(groupIndex, groupTables, numClubTables),
-  };
 }

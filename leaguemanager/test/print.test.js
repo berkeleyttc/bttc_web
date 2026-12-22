@@ -21,9 +21,9 @@ import { describe, it } from 'node:test';
 
 import { PRINT_FRONT_RUN_TOP_TO_BOTTOM, WEB_MAPPING_983 } from '../play-order.js';
 import {
-  captionFor, firstNameLastInitial, floorMapColumns, floorMapHeader, fullNameTrunc,
+  captionFor, firstNameLastInitial, floorMapColumns, floorMapHeader,
   miniMapForGroup, miniMapRuns, padRating, playOrderLines, printedColumns,
-  staircaseCells, staircasePairCount, tableText, compactDate, tablesUsed,
+  staircaseCells, tableText, compactDate, tablesUsed,
   rosterLine, owesAtDesk, SHEET_FOOTER,
 } from '../print.js';
 
@@ -66,7 +66,7 @@ describe('the score grid — docs/10 2.2 closed forms', () => {
     for (const n of [5, 6, 7]) {
       const cells = staircaseCells(n).flat();
       const keys = cells.map(([i, j]) => `${i}-${j}`);
-      assert.equal(keys.length, staircasePairCount(n));
+      assert.equal(keys.length, (n * (n - 1)) / 2);
       assert.equal(new Set(keys).size, keys.length);
       assert.ok(cells.every(([i, j]) => i >= 1 && j <= n && i < j));
     }
@@ -150,13 +150,6 @@ describe('the text fragments — docs/10 2.1 and 2.5', () => {
     // CSS renders it in full under `white-space: pre-line`, so it is a non-issue here.
     assert.ok(captionFor(1.5).includes('\n'));
     assert.match(captionFor(1.5), /shared table is in gray/);
-  });
-
-  it('truncates a name past 20 characters, at 18 plus two dots', () => {
-    assert.equal(fullNameTrunc('Given A Surname A'), 'Given A Surname A');
-    assert.equal(fullNameTrunc('Twentycharacters Xyz'), 'Twentycharacters Xyz');
-    assert.equal(fullNameTrunc('Twentycharacters Xyzw'), 'Twentycharacters X..');
-    assert.equal(fullNameTrunc('Twentycharacters Xyzw').length, 20);
   });
 
   it('builds the printed map header, dropping tables-used with no solution', () => {

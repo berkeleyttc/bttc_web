@@ -19,7 +19,7 @@
  * are not testable this way". That is true of their BEHAVIOUR and not of their SYNTAX --
  * this checks only that the file is a well-formed module, which needs no browser.
  */
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
@@ -51,7 +51,7 @@ describe('every shipped module is a well-formed ES module', () => {
     for (const name of ['api.js', 'app.js', 'store.js', 'persist.js', 'client.js',
                         'search.js', 'draw.js', 'play-order.js', 'print.js',
                         'member-form.js', 'score-entry.js', 'roster-drift.js',
-                        'results-rows.js']) {
+                        'results-rows.js', 'publish.js', 'lock-cadence.js']) {
       assert.ok(files.some((f) => basename(f) === name), name + ' is missing');
     }
     for (const tab of ['roster', 'draw', 'printing', 'scores', 'finalize', 'results', 'settings']) {
@@ -60,6 +60,7 @@ describe('every shipped module is a well-formed ES module', () => {
   });
 
   const dir = mkdtempSync(join(tmpdir(), 'lm-esm-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
 
   for (const file of files) {
     it(basename(file) + ' parses as ESM, not merely as a script', () => {
@@ -75,10 +76,6 @@ describe('every shipped module is a well-formed ES module', () => {
     });
   }
 
-  it('cleans up after itself', () => {
-    rmSync(dir, { recursive: true, force: true });
-    assert.ok(true);
-  });
 });
 
 describe('the tab templates carry no backtick', () => {

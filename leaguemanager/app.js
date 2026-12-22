@@ -318,7 +318,6 @@ const Shell = {
         hidden: !!document.hidden,
         msSinceInteraction: Date.now() - lastInteractionAt,
       });
-      lock.polling = delay !== null;
       if (delay === null) return;
       pollTimer = window.setTimeout(async () => {
         pollInFlight = true;

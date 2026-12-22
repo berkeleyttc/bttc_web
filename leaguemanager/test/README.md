@@ -1,8 +1,11 @@
 # `leaguemanager/test/`
 
 Conformance tests for the pure domain modules — `draw.js`, `play-order.js`,
-`print.js`, `api.js`, `persist.js`, `search.js`, `member-form.js` and `score-entry.js` —
-for the printed surface's stylesheet, and for the syntax of every module the app ships.
+`print.js`, `api.js`, `persist.js`, `search.js`, `member-form.js`, `score-entry.js`,
+`publish.js`, `lock-cadence.js`, `roster-drift.js` and `results-rows.js` — for the printed
+surface's stylesheet, and for the syntax of every module the app ships. Two more cover the
+Netlify proxy every app on the site goes through: `api-allowlist.test.js`, the routes it
+forwards, and `proxy.test.js`, what it answers when the API is down.
 
 ```sh
 node --test 'leaguemanager/test/*.test.js'
@@ -45,7 +48,7 @@ The line between "runs in `node --test`" and "runs only in a browser" is exactly
 line between the pure domain files and everything else, so the seven tab modules,
 which import `window.Vue` from the CDN build, are not testable this way.
 
-**Five more files were built on the pure side of that line on purpose**, and each is
+**More files were built on the pure side of that line on purpose**, and each is
 a decision rather than an accident of layout:
 
 - **`api.js`** takes its `fetch`, its base URL and its two credential readers as

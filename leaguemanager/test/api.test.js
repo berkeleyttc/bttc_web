@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
-  ApiError, isNoChanges, isAuthExpired, isLeaseConflict, remedyFor, LEASE_LOST, errorOf,
+  ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, errorOf,
   rereadAfterSave,
 } from '../api.js';
 
@@ -103,7 +103,6 @@ describe('the three lock mutations use the BODY, not the query string', () => {
   const locks = [
     ['/rr/lock', (c) => c.acquireLock()],
     ['/rr/lock/takeover', (c) => c.takeoverLock()],
-    ['/rr/lock/release', (c) => c.releaseLock()],
   ];
 
   for (const [path, call] of locks) {
@@ -116,8 +115,17 @@ describe('the three lock mutations use the BODY, not the query string', () => {
     });
   }
 
+  it('/rr/lock/release: the same, for the request the app sends as the page closes', () => {
+    const { client } = harness();
+    const r = client._describeRelease();
+    assert.equal(r.url, '/.netlify/functions/api/rr/lock/release');
+    assert.equal(JSON.parse(r.body).session_id, SESSION_ID);
+  });
+
   it('none of the three is listed as a gated mutation', () => {
-    for (const [path] of locks) assert.ok(!GATED_MUTATIONS.includes(path));
+    for (const path of ['/rr/lock', '/rr/lock/takeover', '/rr/lock/release']) {
+      assert.ok(!GATED_MUTATIONS.includes(path));
+    }
   });
 });
 
@@ -226,7 +234,6 @@ describe('the error body shapes, including the three that carry no code', () => 
     assert.ok(err instanceof ApiError);
     assert.equal(err.code, 'LEASE_HELD');
     assert.equal(err.extras.holder.first_name, 'Jane');
-    assert.ok(isLeaseConflict(err));
     assert.ok(err.remedy.includes('Take over'));
   });
 

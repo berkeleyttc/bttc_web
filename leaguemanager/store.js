@@ -164,7 +164,8 @@ export const drafts = reactive({
 });
 
 /**
- * The editor lease (ticket 14), polled at 5s for the lifetime of the app.
+ * The editor lease (ticket 14), polled for as long as someone is using the tab;
+ * `nextPollDelay` in `lock-cadence.js` decides how often.
  *
  * **Server-derived and must not be cached stale.** This is the clearest case in the
  * port for the shared-state pattern ticket 04 found the repo offers no example of:
@@ -179,7 +180,6 @@ export const lock = reactive({
   grantAfter: null,
   // OBSERVABLES, never sent back -- ticket 12 is not reversed. See `roster-drift.js`.
   roster: { count: null, updatedAt: null, seenAt: null },
-  polling: false,
   heldOnce: false,            // has THIS tab ever held the lease? see `lost`
   lost: false,                // set only when a tab that HELD the lease was evicted
   yielded: false,             // handed over to a waiting challenger; do not race them
@@ -242,14 +242,14 @@ export const rosterNotice = computed(() => (session.loaded
 export const eventId = computed(() => (session.event ? session.event.id : null));
 
 /**
- * View state: the active tab, the two app-level banners, and the re-auth overlay.
+ * View state: the active tab, what must survive a tab switch, and the re-auth overlay.
  *
  * **The active tab lives in the URL hash** (ticket 23 Q2), not a fifth `sessionStorage`
  * key; `ui.tab` mirrors it. The repo has no routing of any kind, so this is the first,
  * and it is deliberately the smallest possible form: read on mount, write on switch, no
  * router, no history entries to trap the back button.
  *
- * **Exactly two banners.** Ticket 28 Q10 declined a third for failures no view claims,
+ * **No banner for a failed write that no view claims.** Ticket 28 Q10 declined it,
  * so the consequence is named rather than papered over: with `v-if` tab teardown, a
  * write that fails in a tab the operator has already left leaves nothing visible.
  */
@@ -257,9 +257,8 @@ export const ui = reactive({
   tab: 'roster',
   reauth: false,       // the overlay -- the app stays mounted behind it
   gateError: '',
-  busy: false,
   // The Printing tab's screen preview. It lives here rather than in the tab because
-  // `print.css:131` is `#lm-app.lm-print-preview .lm-print` -- the class has to be on
+  // the rule in `print.css` is `#lm-app.lm-print-preview .lm-print` -- the class has to be on
   // the APP ROOT, and `#lm-app` is the element `createApp().mount()` was given, not
   // anything the root component renders. Only `app.js` can reach it, and it does so
   // once, in a watcher. A tab reaching outside its own subtree is exactly the
