@@ -108,3 +108,43 @@ export function pinProblem(raw) {
   }
   return null;
 }
+
+/**
+ * The edit form, as what to send and what to show once it lands.
+ *
+ * **Blank means unchanged**, for the email and the rating as for the PIN: the server keeps
+ * a field it was not sent, and this app has no way to clear one. So `cached`, the patch for
+ * the member row on screen, leaves out whatever `fields` did.
+ */
+export function memberUpdate(form) {
+  const email = form.email.trim() || null;
+  const typed = String(form.latest_rating).trim();
+  const rating = typed === '' ? null : Number(typed);
+  const fields = {
+    firstName: form.first_name.trim(),
+    lastName: form.last_name.trim(),
+    phoneNumber: form.phone_number,
+    email,
+    latestRating: rating,
+    ageStatus: form.age_status,
+    token: form.token.trim() || null,
+  };
+  const cached = {
+    first_name: fields.firstName,
+    last_name: fields.lastName,
+    phone_number: form.phone_number.replace(/\D/g, ''),
+    age_status: form.age_status,
+  };
+  if (email !== null) cached.email = email;
+  if (rating !== null) cached.latest_rating = rating;
+  return { fields, cached };
+}
+
+/** Which blanked fields have a value the save will keep. Shown beside each. */
+export function leftUnchanged(form, member) {
+  const had = editFormFor(member);
+  return {
+    email: had.email !== '' && form.email.trim() === '',
+    rating: had.latest_rating !== '' && String(form.latest_rating).trim() === '',
+  };
+}

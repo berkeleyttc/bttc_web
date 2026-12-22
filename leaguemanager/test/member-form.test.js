@@ -23,7 +23,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { UNSET_PIN, blankForm, editFormFor, pinProblem } from '../member-form.js';
+import {
+  UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged,
+} from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
   it('passes a plain six-digit PIN', () => {
@@ -117,5 +119,44 @@ describe('the two form shapes -- carry-over is impossible by construction', () =
     assert.equal(editFormFor({}).age_status, 'adult');
     assert.equal(editFormFor({}).latest_rating, '');
     assert.equal(editFormFor({}).first_name, '');
+  });
+});
+
+describe('blank means unchanged, and the screen agrees', () => {
+  const row = {
+    user_id: 8, first_name: 'Ada', last_name: 'Brightwater', phone_number: '5105550100',
+    email: 'ada@example.com', latest_rating: 1740, age_status: 'senior',
+  };
+
+  it('blanking both and saving leaves the cached row its values', () => {
+    // The server keeps a field it was not sent. The tab used to show both as cleared until
+    // the next reload.
+    const form = { ...editFormFor(row), email: ' ', latest_rating: '' };
+    const { fields, cached } = memberUpdate(form);
+    assert.equal(fields.email, null);
+    assert.equal(fields.latestRating, null);
+    const after = { ...row, ...cached };
+    assert.equal(after.email, 'ada@example.com');
+    assert.equal(after.latest_rating, 1740);
+  });
+
+  it('sends and caches what was typed', () => {
+    const form = { ...editFormFor(row), first_name: ' Ida ', phone_number: '(510) 555-0199',
+                   email: 'ida@example.com', latest_rating: '1800', token: '481902' };
+    const { fields, cached } = memberUpdate(form);
+    assert.deepEqual(fields, { firstName: 'Ida', lastName: 'Brightwater',
+      phoneNumber: '(510) 555-0199', email: 'ida@example.com', latestRating: 1800,
+      ageStatus: 'senior', token: '481902' });
+    assert.deepEqual(cached, { first_name: 'Ida', last_name: 'Brightwater',
+      phone_number: '5105550199', email: 'ida@example.com', latest_rating: 1800,
+      age_status: 'senior' }, 'and the PIN is never cached');
+  });
+
+  it('names the blanked fields that had something to keep', () => {
+    const blanked = { ...editFormFor(row), email: '', latest_rating: '' };
+    assert.deepEqual(leftUnchanged(blanked, row), { email: true, rating: true });
+    assert.deepEqual(leftUnchanged(editFormFor(row), row), { email: false, rating: false });
+    const none = { ...row, email: 'NA', latest_rating: null };
+    assert.deepEqual(leftUnchanged(editFormFor(none), none), { email: false, rating: false });
   });
 });

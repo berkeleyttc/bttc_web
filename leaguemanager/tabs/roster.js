@@ -46,7 +46,9 @@ import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
 import { nameKey, compareNameKeys } from '../draw.js';
 // Both form shapes and the PIN rule live outside this file so `node --test` can reach
 // them -- this module imports `window.Vue` and cannot be loaded there. See member-form.js.
-import { AGE_OPTIONS, blankForm, editFormFor, pinProblem } from '../member-form.js';
+import {
+  AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged,
+} from '../member-form.js';
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -222,19 +224,13 @@ export const RosterTab = {
      */
     const pinHint = computed(() => pinProblem(form.token));
 
+    const unchanged = computed(() => (mode.value === 'edit'
+      ? leftUnchanged(form, selectedMember.value) : {}));
+
     async function saveMember() {
       const id = selectedId.value;
-      const ok = await run(() => api.updateMember(id, {
-        firstName: form.first_name.trim(),
-        lastName: form.last_name.trim(),
-        phoneNumber: form.phone_number,
-        email: form.email.trim() || null,
-        latestRating: form.latest_rating === '' ? null : Number(form.latest_rating),
-        ageStatus: form.age_status,
-        // Blank means unchanged. It CANNOT mean "clear it": there is no value to compare
-        // against and no way to show one, so an empty field has to be a no-op.
-        token: form.token.trim() || null,
-      }));
+      const { fields, cached } = memberUpdate(form);
+      const ok = await run(() => api.updateMember(id, fields));
       if (!ok) return;
       // Cleared on success as well as by `editFormFor`, so a PIN never outlives the save
       // that wrote it -- not in the form, and not on the screen behind the operator.
@@ -242,14 +238,7 @@ export const RosterTab = {
       // The endpoint returns {success, message, bttc_id, internal_user_id} and not the
       // row, so patch the cached copy rather than refetch 1,143 members for one edit.
       const m = selectedMember.value;
-      if (m) {
-        m.first_name = form.first_name.trim();
-        m.last_name = form.last_name.trim();
-        m.phone_number = form.phone_number.replace(/\D/g, '');
-        m.email = form.email.trim() || 'NA';
-        m.latest_rating = form.latest_rating === '' ? null : Number(form.latest_rating);
-        m.age_status = form.age_status;
-      }
+      if (m) Object.assign(m, cached);
       mode.value = 'view';
       // The bracket and the rating are money inputs, and `GET /rr/session` recomputes
       // `fee` and `expected_purse` on every read (session 4 dropped the frozen
@@ -416,7 +405,7 @@ export const RosterTab = {
       query, found, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
-      mode, form, duplicates, pinHint, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
+      mode, form, duplicates, pinHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
       capDraft,
       select, startCreate, startEdit, createMember, saveMember,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
@@ -565,10 +554,12 @@ export const RosterTab = {
           <div class="field"><label>Phone</label>
             <input class="input" v-model="form.phone_number" inputmode="tel" /></div>
           <div class="field"><label>Rating</label>
-            <input class="input" v-model="form.latest_rating" inputmode="numeric" /></div>
+            <input class="input" v-model="form.latest_rating" inputmode="numeric" />
+            <p v-if="unchanged.rating" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         </div>
         <div class="field"><label>Email</label>
-          <input class="input" v-model="form.email" type="email" /></div>
+          <input class="input" v-model="form.email" type="email" />
+          <p v-if="unchanged.email" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         <div class="field"><label for="lm-age">Age status</label>
           <select id="lm-age" class="input" v-model="form.age_status">
             <option v-for="a in AGE_OPTIONS" :key="a" :value="a">{{ a }}</option>
