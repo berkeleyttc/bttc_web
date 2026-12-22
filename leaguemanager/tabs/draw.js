@@ -55,7 +55,7 @@ import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
 import { unsentProblem } from '../score-entry.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, isTakenDown,
-  clearsBracketsStale, bracketsNotice,
+  clearsBracketsStale, bracketsNotice, publishTime, skippedNote,
 } from '../publish.js';
 import {
   drawRoster, draw, enumerateSolutions, hasQuickSolutionOption, validateSpec,
@@ -620,6 +620,7 @@ export const DrawTab = {
           tag: 'Dry run', links: [], at: live.record.published_at,
           sha: live.record.commit_sha, compare: live.record.compare_url,
           written: live.record.files_written, deleted: live.record.files_deleted,
+          skipped: skippedNote(live.record),
         };
       }
       const rec = live ? live.record : (session.rrPublish ? session.rrPublish.brackets : null);
@@ -639,6 +640,7 @@ export const DrawTab = {
         // column blank on every cold load. `finalize.js:243` reads the same pair.
         at: rec.at || rec.published_at, sha: noChanges ? null : rec.commit_sha,
         written: rec.files_written, deleted: rec.files_deleted,
+        skipped: down ? null : skippedNote(rec),
       };
     });
 
@@ -690,7 +692,7 @@ export const DrawTab = {
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
-      publishRow, notice, publishBrackets, rosterNotice, bannerNeedsRefresh,
+      publishRow, notice, publishBrackets, publishTime, rosterNotice, bannerNeedsRefresh,
       refreshRoster, refreshing,
     };
   },
@@ -835,7 +837,7 @@ export const DrawTab = {
           <div class="lm-actions" style="margin-top:12px">
             <span :class="tagClass(publishRow.tag)">{{ publishRow.tag }}</span>
             <span class="lm-sha">{{ publishRow.sha ? publishRow.sha.slice(0, 10) : '' }}</span>
-            <span class="lm-sha">{{ publishRow.at || '' }}</span>
+            <span class="lm-sha">{{ publishTime(publishRow.at) }}</span>
           </div>
           <div v-if="publishRow.error" style="margin-top:4px">
             {{ publishRow.error.text }}
@@ -860,6 +862,7 @@ export const DrawTab = {
               put it back with the current draw
             </span>
           </div>
+          <p v-if="publishRow.skipped" class="lm-reason">{{ publishRow.skipped }}</p>
           <div v-if="publishRow.written && publishRow.written.length"
                class="text-muted" style="font-size:11px">
             {{ publishRow.written.length }} written<span

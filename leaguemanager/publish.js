@@ -136,6 +136,39 @@ export function clearsBracketsStale(outcome) {
 }
 
 /**
+ * A publish record's time, as a number to compare, or `null`.
+ *
+ * Records from before the review carry no offset. The server wrote those in its own time,
+ * which is UTC; newer ones carry the club's offset, so the strings cannot be compared.
+ */
+function instant(iso) {
+  if (!iso) return null;
+  const t = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + 'Z');
+  return Number.isNaN(t) ? null : t;
+}
+
+/** A publish time as both publish logs print it, in the operator's own time. */
+export function publishTime(iso) {
+  const t = instant(iso);
+  if (t === null) return iso || '';
+  return new Date(t).toLocaleString('en-US',
+    { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * Who the published brackets index leaves out, as a sentence, or `null`.
+ *
+ * The index is by letter, A to Z, so a surname starting with anything else has no place in
+ * it. The publish still succeeds.
+ */
+export function skippedNote(record) {
+  const skipped = (record && record.skipped_from_index) || [];
+  if (!skipped.length) return null;
+  return 'Not in the A–Z index, because the surname does not start with a letter from A to Z: '
+    + skipped.map((p) => p.name).join(', ') + '. Still on the group page.';
+}
+
+/**
  * Has the bracket page been taken down since it was last published?
  *
  * Both `sleep` and `results` write `/draw-brackets/` -- one removes it outright, the other
@@ -158,10 +191,10 @@ export function clearsBracketsStale(outcome) {
  */
 export function isTakenDown(rrPublish) {
   const pub = rrPublish || {};
-  const at = (rec) => (rec && (rec.at || rec.published_at)) || null;
+  const at = (rec) => (rec ? instant(rec.at || rec.published_at) : null);
   const brackets = at(pub.brackets);
-  if (!brackets) return false;
-  return [at(pub.sleep), at(pub.results)].some((t) => !!t && t > brackets);
+  if (brackets === null) return false;
+  return [at(pub.sleep), at(pub.results)].some((t) => t !== null && t > brackets);
 }
 
 /**

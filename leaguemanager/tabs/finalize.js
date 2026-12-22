@@ -75,7 +75,7 @@ import { api } from '../client.js';
 import { errorOf, rereadAfterSave } from '../api.js';
 import { session, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
 import {
-  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf,
+  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf, publishTime,
 } from '../publish.js';
 
 /** `brackets` is absent by design -- see the header. */
@@ -265,7 +265,7 @@ export const FinalizeTab = {
 
     return {
       SCOPES, SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, session, isReadOnly, drawCommitted,
-      busy, dryRun, rows, tagClass,
+      busy, dryRun, rows, tagClass, publishTime,
       resultsBanner, generateResults, publish,
       canApply, applyReason, canPublish,
       previewHtml, previewPath, previewBytes, previewError, previewSrcdoc,
@@ -397,7 +397,7 @@ export const FinalizeTab = {
               </div>
             </td>
             <td class="lm-sha">{{ r.sha ? r.sha.slice(0, 10) : '' }}</td>
-            <td class="lm-sha">{{ r.at || '' }}</td>
+            <td class="lm-sha">{{ publishTime(r.at) }}</td>
             <!-- A Failed row carries the machine-readable code, so the runbook entry
                  and the screen say the same word. -->
             <td class="lm-code">{{ r.error ? r.error.code : '' }}</td>

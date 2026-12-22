@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME,
   linksFor, tagClass, outcomeOf, isTakenDown, clearsBracketsStale, bracketsNotice,
+  skippedNote, publishTime,
 } from '../publish.js';
 
 describe('outcomeOf -- NO_CHANGES at 200 is a success, not a failure', () => {
@@ -254,5 +255,55 @@ describe('tagClass', () => {
 
   it('falls back rather than throwing on an unknown tag', () => {
     assert.equal(tagClass('whatever'), 'tag');
+  });
+});
+
+describe('publish times -- two shapes of the same moment', () => {
+  // Records written before the review carry no offset and are in the server's own time,
+  // which is UTC. Newer ones carry the club's.
+  it('compares instants, not strings', () => {
+    // 19:05 at the club is 02:05 UTC the next day: as strings the old record looks later.
+    assert.equal(isTakenDown({
+      brackets: { at: '2026-08-29T02:05:00' }, sleep: { at: '2026-08-28T19:30:00-07:00' },
+    }), true, 'the sleep came 25 minutes after');
+    assert.equal(isTakenDown({
+      brackets: { at: '2026-08-28T19:05:00-07:00' }, sleep: { at: '2026-08-29T01:00:00' },
+    }), false, 'the sleep came an hour before');
+  });
+
+  it('prints one moment one way, in the reader’s own time', () => {
+    const was = process.env.TZ;
+    try {
+      process.env.TZ = 'America/Los_Angeles';
+      const said = (iso) => publishTime(iso).replace(/\u202f/g, ' ');
+      assert.equal(said('2026-08-28T19:05:00-07:00'), 'Aug 28, 7:05 PM');
+      assert.equal(said('2026-08-29T02:05:00'), 'Aug 28, 7:05 PM');
+      assert.equal(said('2026-08-29T02:05:00Z'), 'Aug 28, 7:05 PM');
+    } finally {
+      if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+    }
+  });
+
+  it('is blank when there is none, and the raw text when it cannot be read', () => {
+    assert.equal(publishTime(null), '');
+    assert.equal(publishTime(undefined), '');
+    assert.equal(publishTime('soon'), 'soon');
+  });
+});
+
+describe('players the brackets index has no letter for', () => {
+  it('names them, and says where they still are', () => {
+    const one = skippedNote({ skipped_from_index: [{ user_id: 1, name: 'Given Éxample' }] });
+    assert.match(one, /Given Éxample/);
+    assert.match(one, /group page/);
+    const two = skippedNote({ skipped_from_index: [
+      { user_id: 1, name: 'Given Éxample' }, { user_id: 2, name: 'Given 3xample' }] });
+    assert.match(two, /Given Éxample, Given 3xample/);
+  });
+
+  it('says nothing when nobody was skipped, or the record does not say', () => {
+    assert.equal(skippedNote({ skipped_from_index: [] }), null);
+    assert.equal(skippedNote({}), null);
+    assert.equal(skippedNote(null), null);
   });
 });
