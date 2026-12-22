@@ -24,6 +24,7 @@ import assert from 'node:assert/strict';
 import {
   nextPollDelay, isContended,
   LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS,
+  sameTab, becameHolder, settleLease,
 } from '../lock-cadence.js';
 
 /** A lease this tab holds, uncontested -- the state a whole evening is spent in. */
@@ -129,5 +130,56 @@ describe('regressions', () => {
   it('treats a missing lock as contended rather than as a reason to stop', () => {
     assert.equal(isContended(null), true);
     assert.equal(nextPollDelay({}), LOCK_POLL_FAST_MS);
+  });
+});
+
+describe('taking the lease re-reads the evening first', () => {
+  const me = { user_id: 7, session_id: 'tab-a' };
+  const mine = { ...me, first_name: 'A' };
+  const rival = { user_id: 9, session_id: 'tab-z' };
+
+  /** Runs a settle and records the order of what it did. */
+  async function settle(prev, payload, loads = true) {
+    const log = [];
+    const held = await settleLease({
+      prev, payload, me,
+      reload: async () => { log.push('reload'); return loads; },
+      apply: (p) => { log.push('apply:' + (p.holder ? p.holder.session_id : null)); },
+    });
+    return { held, log };
+  }
+
+  it('knows a tab by the pair, so your own second tab is a rival', () => {
+    assert.equal(sameTab(mine, me), true);
+    assert.equal(sameTab({ ...mine, session_id: 'tab-b' }, me), false);
+    assert.equal(sameTab(null, me), false);
+  });
+
+  it('is a change only from not holding to holding', () => {
+    assert.equal(becameHolder(null, mine, me), true);
+    assert.equal(becameHolder(rival, mine, me), true);
+    assert.equal(becameHolder(mine, mine, me), false);
+    assert.equal(becameHolder(mine, rival, me), false);
+    assert.equal(becameHolder(null, null, me), false);
+  });
+
+  it('loads BEFORE the tab becomes editable, whoever held it last', async () => {
+    // B loads at 6:00, A commits a hand-moved draw and signs out, B gets the free lease.
+    // Editable on the 6:00 copy, B still sees "no draw" and a commit replaces A's.
+    for (const prev of [null, rival]) {
+      assert.deepEqual(await settle(prev, { holder: mine }),
+        { held: true, log: ['reload', 'apply:tab-a'] });
+    }
+  });
+
+  it('stays read-only when the load fails, so the next poll tries again', async () => {
+    const { held, log } = await settle(rival, { holder: mine }, false);
+    assert.equal(held, false);
+    assert.deepEqual(log, ['reload', 'apply:null']);
+  });
+
+  it('does not reload on every poll of a lease it already holds, or one it lost', async () => {
+    assert.deepEqual((await settle(mine, { holder: mine })).log, ['apply:tab-a']);
+    assert.deepEqual((await settle(mine, { holder: rival })).log, ['apply:tab-z']);
   });
 });

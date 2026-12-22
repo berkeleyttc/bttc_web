@@ -36,7 +36,7 @@ import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner,
 } from './store.js';
-import { nextPollDelay } from './lock-cadence.js';
+import { nextPollDelay, settleLease } from './lock-cadence.js';
 import { unsentGroups, unsentDraft } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
@@ -101,8 +101,8 @@ const Shell = {
     const operator = ref(null);
     const fatal = ref('');
 
-    // One pending `setTimeout`, never a `setInterval`. `boot()` re-runs on every granted
-    // takeover and used to reassign the interval handle without clearing it -- "five
+    // One pending `setTimeout`, never a `setInterval`. A granted takeover used to re-run
+    // `boot()`, which reassigned the interval handle without clearing it -- "five
     // takeovers, five polls, forever", seen in the 2026-08-24 replay log as five
     // GET /rr/lock inside 900ms from one connection. A self-rescheduling timeout cannot
     // leak that way: there is only ever one in flight, and `schedulePoll` clears before
@@ -174,6 +174,19 @@ const Shell = {
 
     // ---------------------------------------------------------------- the lease
 
+    /** Every lock reply after the cold load comes through here. See `settleLease`. */
+    function settleLock(payload) {
+      return settleLease({
+        prev: lock.holder,
+        payload,
+        me: { user_id: lock.userId, session_id: lock.sessionId },
+        reload: async () => {
+          try { return await loadEvening(); } catch (err) { return false; }
+        },
+        apply: applyLock,
+      });
+    }
+
     /**
      * Acquired **explicitly** at mount, not on the first mutation.
      *
@@ -184,10 +197,10 @@ const Shell = {
      * out someone else holds the lease at `POST /rr/draw`, after all the work rather
      * than before it.
      */
-    async function acquireLease() {
+    async function acquireLease(settle = settleLock) {
       try {
         lock.yielded = false;
-        applyLock(await api.acquireLock(eventId.value));
+        await settle(await api.acquireLock(eventId.value));
       } catch (err) {
         // 409 LEASE_HELD is not a failure to report; it is the answer. The poll
         // paints the banner and the operator decides whether to take over.
@@ -214,7 +227,7 @@ const Shell = {
       let body;
       try {
         body = await api.getLock(eventId.value);
-        applyLock(body);
+        if (!(await settleLock(body))) return;
       } catch (err) {
         if (isAuthExpired(err)) ui.reauth = true;
         // Any other failure is left silent on purpose: a dropped poll on gym wifi is
@@ -331,8 +344,13 @@ const Shell = {
       lastInteractionAt = Date.now();
       if (!booted.value || ui.reauth) return;
       if (pollTimer || pollInFlight) return;   // already ticking; the loop recomputes
-      await pollLock();
-      schedulePoll();
+      pollInFlight = true;                     // taking the lease re-reads the evening, so
+      try {                                    // this can outlast several more clicks
+        await pollLock();
+      } finally {
+        pollInFlight = false;
+        schedulePoll();
+      }
     }
 
     // Cheap by design: while the loop is running this only stamps a timestamp, and it
@@ -402,6 +420,9 @@ const Shell = {
     /** Restored from the bfcache: take the lease back if it is still free. */
     async function onPageShow(e) {
       if (!e || !e.persisted || !booted.value) return;
+      // Anything could have happened while the page was frozen, so this tab no longer
+      // counts as holding it -- which is what makes taking it back re-read the evening.
+      lock.holder = null;
       await acquireLease();
       await pollLock();
       schedulePoll();
@@ -446,6 +467,31 @@ const Shell = {
 
     // ---------------------------------------------------------------- cold load
 
+    /**
+     * The evening and the member list. Unsaved drafts survive it: `applySession` keeps
+     * every score group that differs from the server, and `draftsToRestore` leaves the
+     * live drafts alone unless this is the first read of the event.
+     *
+     * False when the login has expired, with the overlay already up.
+     */
+    async function loadEvening() {
+      const s = await guard(() => api.getSession(eventId.value));
+      if (!s) return false;
+      const restored = draftsToRestore(window.sessionStorage,
+        { loaded: session.loaded, eventId: eventId.value }, s.event ? s.event.id : null);
+      if (restored) drafts.draw = restored.draw;
+      applySession(s, restored && restored.scores);
+
+      // All 1,143, in one read. 52 KB raw / 14 KB gzipped, measured. In memory only --
+      // never persisted (Q18), because persisting it would recreate the exact
+      // failure ticket 04 found in `bttc_roster_cache`.
+      const m = await guard(() => api.getMembers());
+      if (!m) return false;
+      members.all = m.members || [];
+      members.loaded = true;
+      return true;
+    }
+
     async function boot() {
       try {
         // **Recover WHO WE ARE before anything consults the lease.**
@@ -458,25 +504,11 @@ const Shell = {
         // the lease from himself and changed nothing. See `operatorFromToken`.
         const claims = operatorFromToken((readAuth(window.sessionStorage) || {}).token);
         if (claims) lock.userId = claims.user_id;
-        const s = await guard(() => api.getSession());
-        if (s) {
-          const restored = draftsToRestore(window.sessionStorage,
-            { loaded: session.loaded, eventId: eventId.value }, s.event ? s.event.id : null);
-          if (restored) drafts.draw = restored.draw;
-          applySession(s, restored && restored.scores);
-        }
+        const fresh = await loadEvening();
 
-        // All 1,143, ONCE. 52 KB raw / 14 KB gzipped, measured. In memory only --
-        // never persisted (Q18), because persisting it would recreate the exact
-        // failure ticket 04 found in `bttc_roster_cache`.
-        const m = await guard(() => api.getMembers());
-        if (m) { members.all = m.members || []; members.loaded = true; }
-
-        await acquireLease();
+        // Applied as it comes when the evening was read a moment ago.
+        await acquireLease(fresh ? applyLock : settleLock);
         await pollLock();
-        // boot() re-runs on every GRANTED takeover (see takeover() below), and
-        // `schedulePoll` clears before it arms, so the leak this used to carry is now
-        // structurally impossible rather than guarded against.
         schedulePoll();
       } catch (err) {
         fatal.value = err instanceof ApiError ? (err.remedy || err.message) : String(err);
@@ -674,8 +706,8 @@ const Shell = {
         }
         const body = await guard(() => api.takeoverLock(eventId.value));
         if (!body) return;
-        applyLock({ holder: body.holder, grant_after: body.grant_after });
-        if (body.granted) { lock.lost = false; await boot(); }
+        const settled = await settleLock({ holder: body.holder, grant_after: body.grant_after });
+        if (body.granted && settled) lock.lost = false;
         // NOT granted: the request is stamped and the deadline is running. Nobody has to
         // come back and click again -- `pollLock` re-POSTs once `grant_after` passes or
         // the incumbent releases. That is what makes the endpoint's "idempotent and

@@ -137,3 +137,30 @@ export function nextPollDelay({
   if (msSinceInteraction >= IDLE_PAUSE_MS) return null;
   return isContended(lock, takingOver) ? LOCK_POLL_FAST_MS : LOCK_POLL_IDLE_MS;
 }
+
+/** Is `who` the tab `me`? The lease is keyed by the PAIR, so a second tab is a rival. */
+export function sameTab(who, me) {
+  return !!(who && who.user_id === me.user_id && who.session_id === me.session_id);
+}
+
+export function becameHolder(prev, next, me) {
+  return !sameTab(prev, me) && sameTab(next, me);
+}
+
+/**
+ * Apply a lock reply, re-reading the evening first if it makes this tab the holder.
+ *
+ * Until then another operator could have committed a draw or scored a group, and a tab
+ * editable on its old copy would overwrite that. A failed read leaves the tab read-only
+ * with no holder recorded, so the next poll sees the same change and tries again.
+ *
+ * Returns false only for that failed read.
+ */
+export async function settleLease({ prev, payload, me, reload, apply }) {
+  if (becameHolder(prev, payload.holder, me) && !(await reload())) {
+    apply({ ...payload, holder: null });
+    return false;
+  }
+  apply(payload);
+  return true;
+}

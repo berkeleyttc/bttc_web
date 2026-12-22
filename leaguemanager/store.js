@@ -27,6 +27,7 @@
 const { reactive, computed } = window.Vue;
 
 import { shadowFromSession, reseedDrafts } from './score-entry.js';
+import { sameTab } from './lock-cadence.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -210,7 +211,7 @@ export const isReadOnly = computed(() => !isHolder(lock.holder));
  * missing half.
  */
 export function isHolder(who) {
-  return !!(who && who.user_id === lock.userId && who.session_id === lock.sessionId);
+  return sameTab(who, { user_id: lock.userId, session_id: lock.sessionId });
 }
 
 /**
