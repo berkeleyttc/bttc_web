@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import {
   nextPollDelay, isContended,
   LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS,
-  sameTab, becameHolder, settleLease,
+  sameTab, becameHolder, settleLease, takeoverReply,
 } from '../lock-cadence.js';
 
 /** A lease this tab holds, uncontested -- the state a whole evening is spent in. */
@@ -181,5 +181,23 @@ describe('taking the lease re-reads the evening first', () => {
   it('does not reload on every poll of a lease it already holds, or one it lost', async () => {
     assert.deepEqual((await settle(mine, { holder: mine })).log, ['apply:tab-a']);
     assert.deepEqual((await settle(mine, { holder: rival })).log, ['apply:tab-z']);
+  });
+});
+
+describe('a takeover request shows at once, not at the next poll', () => {
+  const me = { user_id: 7, session_id: 'tab-a' };
+  const holder = { user_id: 9, session_id: 'tab-z' };
+
+  it('records this tab as the one asking', () => {
+    // The reply does not say who asked, and the countdown needs both halves.
+    const p = takeoverReply({ granted: false, holder, grant_after: '2026-08-24T19:51:01Z' }, me);
+    assert.deepEqual(p.takeover_requested_by, me);
+    assert.equal(p.grant_after, '2026-08-24T19:51:01Z');
+    const lock = { holder, takeoverRequestedBy: p.takeover_requested_by };
+    assert.equal(nextPollDelay({ lock }), LOCK_POLL_FAST_MS);
+  });
+
+  it('leaves no request standing once it is granted', () => {
+    assert.equal(takeoverReply({ granted: true, holder: me }, me).takeover_requested_by, null);
   });
 });

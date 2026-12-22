@@ -36,7 +36,7 @@ import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner,
 } from './store.js';
-import { nextPollDelay, settleLease } from './lock-cadence.js';
+import { nextPollDelay, settleLease, takeoverReply } from './lock-cadence.js';
 import { unsentGroups, unsentDraft } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
@@ -174,12 +174,14 @@ const Shell = {
 
     // ---------------------------------------------------------------- the lease
 
+    const thisTab = () => ({ user_id: lock.userId, session_id: lock.sessionId });
+
     /** Every lock reply after the cold load comes through here. See `settleLease`. */
     function settleLock(payload) {
       return settleLease({
         prev: lock.holder,
         payload,
-        me: { user_id: lock.userId, session_id: lock.sessionId },
+        me: thisTab(),
         reload: async () => {
           try { return await loadEvening(); } catch (err) { return false; }
         },
@@ -706,7 +708,7 @@ const Shell = {
         }
         const body = await guard(() => api.takeoverLock(eventId.value));
         if (!body) return;
-        const settled = await settleLock({ holder: body.holder, grant_after: body.grant_after });
+        const settled = await settleLock(takeoverReply(body, thisTab()));
         if (body.granted && settled) lock.lost = false;
         // NOT granted: the request is stamped and the deadline is running. Nobody has to
         // come back and click again -- `pollLock` re-POSTs once `grant_after` passes or
@@ -714,6 +716,7 @@ const Shell = {
         // self-completing" true of the SYSTEM rather than only of the server.
       } finally {
         takingOver.value = false;
+        schedulePoll();            // the timer already armed is the slow one
       }
     }
 

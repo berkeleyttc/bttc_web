@@ -164,3 +164,15 @@ export async function settleLease({ prev, payload, me, reload, apply }) {
   apply(payload);
   return true;
 }
+
+/**
+ * A `POST /rr/lock/takeover` reply as a lock payload. The reply does not say who asked,
+ * and a request nobody is recorded as making shows no countdown and polls slowly.
+ */
+export function takeoverReply(body, me) {
+  return {
+    holder: body.holder,
+    grant_after: body.grant_after,
+    takeover_requested_by: body.granted ? null : me,
+  };
+}
