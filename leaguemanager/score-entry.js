@@ -237,3 +237,26 @@ export function takeWaiting(waiting, failed) {
   waiting.clear();
   return due;
 }
+
+/**
+ * `session.matches` after a group's save landed: its old rows out, the cells sent in, with
+ * the server's deltas. Same shape as the cold load, lower `user_id` first.
+ */
+export function mergeLanded(matches, players, payload, deltas) {
+  const ids = new Set(players.map((p) => p.user_id));
+  const byPair = new Map((deltas || []).map((d) => [d.user_a + '_' + d.user_b, d]));
+  const rows = payload.map((c) => {
+    const flip = c.user_a > c.user_b;
+    const [ua, ub] = flip ? [c.user_b, c.user_a] : [c.user_a, c.user_b];
+    const d = byPair.get(ua + '_' + ub) || {};
+    return {
+      user_a: ua,
+      user_b: ub,
+      games_a: flip ? c.games_b : c.games_a,
+      games_b: flip ? c.games_a : c.games_b,
+      delta_a: d.delta_a ?? null,
+      delta_b: d.delta_b ?? null,
+    };
+  });
+  return matches.filter((m) => !(ids.has(m.user_a) && ids.has(m.user_b))).concat(rows);
+}

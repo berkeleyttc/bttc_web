@@ -28,6 +28,7 @@ import {
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
   shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
+  mergeLanded,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -281,5 +282,37 @@ describe('what a save sent, and what waits behind it', () => {
 
   it('never re-sends the group that just failed (ticket 19 Q10)', () => {
     assert.deepEqual(takeWaiting(new Set([4, 2]), 4), [2]);
+  });
+});
+
+describe('a landed save updates the loaded evening', () => {
+  const groups = [
+    { ordinal: 1, players: [{ user_id: 30, seed: 1 }, { user_id: 20, seed: 2 }] },
+    { ordinal: 2, players: [{ user_id: 40, seed: 1 }, { user_id: 50, seed: 2 }] },
+  ];
+  const other = { user_a: 40, user_b: 50, games_a: '3', games_b: '0', delta_a: 8, delta_b: -8 };
+  const stale = { user_a: 20, user_b: 30, games_a: '0', games_b: '3', delta_a: -1, delta_b: 1 };
+  const deltas = [{ user_a: 20, user_b: 30, delta_a: -6.5, delta_b: 7.25 }];
+
+  it('replaces the group’s rows, lower user_id first, with the returned deltas', () => {
+    const { payload, sent } = cellsToSend({ '1_2': { a: 'D', b: '1' } }, groups[0].players);
+    const matches = mergeLanded([stale, other], groups[0].players, payload, deltas);
+    assert.deepEqual(matches, [other,
+      { user_a: 20, user_b: 30, games_a: '1', games_b: 'D', delta_a: -6.5, delta_b: 7.25 }]);
+    // Leaving the tab and coming back reads the evening again. It must say what was sent.
+    assert.deepEqual(shadowFromSession(groups, matches)[1], sent);
+  });
+
+  it('a clear removes the rows, and clearing every group leaves none', () => {
+    const one = mergeLanded([stale, other], groups[0].players, [], []);
+    assert.deepEqual(one, [other], 'the deleted scores cannot come back as saved');
+    // Draw List disables Re-draw while any row exists; Clear all is the way out of that.
+    assert.deepEqual(mergeLanded(one, groups[1].players, [], []), []);
+  });
+
+  it('shows no delta rather than a wrong one when the reply carries none', () => {
+    const { payload } = cellsToSend({ '1_2': { a: '3', b: '1' } }, groups[0].players);
+    const [row] = mergeLanded([], groups[0].players, payload, undefined);
+    assert.equal(row.delta_a, null);
   });
 });

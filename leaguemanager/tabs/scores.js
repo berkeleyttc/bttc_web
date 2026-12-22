@@ -61,6 +61,7 @@ import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
   groupState, dirty as dirtyIn, savedComplete as savedCompleteIn, submitProblem, autoSubmitDue,
   pairsIn, clearGroupPrompt, clearAllPrompt, cellsToSend, takeWaiting,
+  mergeLanded,
 } from '../score-entry.js';
 
 /** Everything that navigates. Arrow keys are deliberately NOT intercepted. */
@@ -88,7 +89,6 @@ export const ScoresTab = {
     const flash = ref(null);
     const busy = ref(false);
     const banner = reactive({});
-    const standings = reactive({});
 
     // `drafts.savedScores` is the SHADOW OF WHAT THE SERVER HOLDS -- the second of the
     // two objects per group. It is what makes the completeness EDGE computable and the
@@ -125,39 +125,19 @@ export const ScoresTab = {
       return out;
     });
 
-    // ------------------------------------------------------------ the panel's numbers
-
-    /** The panel from the cold load. The drafts are `applySession`'s to reseed. */
-    function seedFromSession() {
-      for (const g of session.groups) {
-        if (session.standings && session.standings[String(g.ordinal)]) {
-          standings[g.ordinal] = session.standings[String(g.ordinal)];
-        }
-      }
+    /** Land on a group the draw has. The drafts are `applySession`'s to reseed. */
+    function pickGroup() {
       if (session.groups.length && !groupOf(cur.value)) cur.value = session.groups[0].ordinal;
     }
 
-    onMounted(seedFromSession);
+    onMounted(pickGroup);
 
     /**
-     * Re-seed when the evening actually arrives.  **Not belt-and-braces -- the line
-     * above is guaranteed to run too early on a reload.**
-     *
-     * `app.js:84` latches `booted` TRUE synchronously from `sessionStorage`, so the
-     * shell renders this tab on the first paint; `boot()` -- which awaits
-     * `api.getSession()` -- is only started in the SHELL's `onMounted`; and Vue fires a
-     * child's `onMounted` before its parent's. So on any reload landing on `#scores`,
-     * `session.groups` is empty at `onMounted`, every grid renders blank, and nothing
-     * re-seeds until a mutation (`:346`) or a remount by switching tabs and back.
-     *
-     * Measured on the 2026Jul17 replay: 178 committed cells in the database, the
-     * payload carrying all of them, and all ten grids blank after F5. An operator who
-     * reloads mid-evening sees the night's scores gone and may re-enter them.
-     *
-     * `applySession` sets `loaded` LAST, so this fires only once the whole payload has
-     * landed.
+     * Again when the evening actually arrives, because on a reload the line above runs too
+     * early: the shell renders this tab on the first paint, and `boot()` -- which awaits
+     * the session -- only starts in the shell's `onMounted`, after this one's.
      */
-    watch(() => session.loaded, (yes) => { if (yes) seedFromSession(); });
+    watch(() => session.loaded, (yes) => { if (yes) pickGroup(); });
 
     // ------------------------------------------------------------ cell state
 
@@ -256,7 +236,8 @@ export const ScoresTab = {
      */
     async function post(g, auto) {
       if (isReadOnly.value) return;
-      const { payload, sent } = cellsToSend(draftOf(g), (groupOf(g) || { players: [] }).players);
+      const players = (groupOf(g) || { players: [] }).players;
+      const { payload, sent } = cellsToSend(draftOf(g), players);
       let failed = null;
 
       busy.value = true;
@@ -268,7 +249,10 @@ export const ScoresTab = {
         // -- and never on lease eviction (ticket 14): an evicted tab keeps its draft,
         // read-only rather than discarded, so taking the lease back still has something
         // to commit.
-        if (body.standings) standings[g] = body.standings;
+        // The evening itself, not only this view of it: the panel, the next visit to this
+        // tab and Draw List's Re-draw all read `session`.
+        session.matches = mergeLanded(session.matches, players, payload, body.deltas);
+        if (body.standings) session.standings[g] = body.standings;
         if (body.results_stale != null) session.resultsStale = body.results_stale;
         if (body.results_applied != null) session.resultsApplied = body.results_applied;
         // The server's own words when a correction invalidates an applied night. The
@@ -304,7 +288,7 @@ export const ScoresTab = {
       if (action === 'Retry') { await post(g, false); return; }
       if (action === 'Reload session') {
         const s = await api.getSession(eventId.value);
-        if (s) { applySession(s); seedFromSession(); }
+        if (s) { applySession(s); pickGroup(); }
         delete banner[g];
       }
     }
@@ -338,8 +322,8 @@ export const ScoresTab = {
 
     // ------------------------------------------------------------ the panel
 
-    const showResults = computed(() => !!standings[cur.value]);
-    const rowFor = (userId) => (standings[cur.value] || [])
+    const showResults = computed(() => !!session.standings[cur.value]);
+    const rowFor = (userId) => (session.standings[cur.value] || [])
       .find((r) => r.user_id === userId) || null;
     const deltaFor = (userId) => {
       // Deltas come from the server, unrounded. Ticket 19 Q8 keeps every rating and
@@ -355,7 +339,7 @@ export const ScoresTab = {
     };
 
     return {
-      session, cur, group, rows, total, flash, busy, banner, standings, isReadOnly,
+      session, cur, group, rows, total, flash, busy, banner, isReadOnly,
       val, bad, invalidKeys, entered, hasInvalid, state, dirty, savedComplete,
       pairsOf, key, post, bannerAction, clearGroup, clearAll,
       canSubmit, submitReason, showResults, rowFor, deltaFor,
