@@ -76,7 +76,7 @@ const CapacityBanner = {
       if (!this.capacity.eventOpen) {
         return 'capacity-closed';
       }
-      return this.capacity.isAtCapacity ? 'capacity-full' : 'capacity-available';
+      return this.capacity.joinsWaitlist ? 'capacity-full' : 'capacity-available';
     },
     lastUpdatedText() {
       return this.formatLastUpdated(this.lastUpdated);
@@ -92,6 +92,9 @@ const CapacityBanner = {
       </div>
       <div v-else-if="capacity.isAtCapacity">
         🔴 Registration is FULL
+      </div>
+      <div v-else-if="capacity.joinsWaitlist">
+        🟡 New registrations join the waitlist
       </div>
       <div v-else>
         🟢 {{ capacity.spotsAvailable }} spots available
@@ -484,7 +487,7 @@ const PaymentInfo = {
 const PlayerList = {
   props: {
     players: Array,        // Array of player objects from search
-    capacity: Object,      // Capacity info: { isAtCapacity, confirmedCount, playerCap, spotsAvailable, waitlistCount }
+    capacity: Object,      // Capacity info: { isAtCapacity, joinsWaitlist, confirmedCount, playerCap, spotsAvailable, waitlistCount }
     capacityLastUpdated: Number,  // Timestamp when capacity was last fetched (optional)
     devOverride: Boolean  // If true, bypasses all day/time constraints
   },
@@ -625,7 +628,7 @@ const PlayerList = {
               class="confirm-btn" 
               @click="registerPlayer(index)"
             >
-              {{ capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
+              {{ capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
             </button>
             <span class="token-error" v-if="player.registerError">{{ player.registerError }}</span>
           </div>
@@ -740,7 +743,7 @@ const RegistrationDialog = {
   template: `
     <div v-if="show" class="dialog-overlay" @click="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">{{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Complete Registration' }}</div>
+        <div class="dialog-title">{{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Complete Registration' }}</div>
 
         <!-- Success Message -->
         <div v-if="successMessage" class="dialog-message dialog-message-success">
@@ -840,7 +843,7 @@ const RegistrationDialog = {
             :class="{ 'dialog-btn-disabled': !waiverAccepted }"
             @click.stop="handleConfirm"
           >
-            {{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
+            {{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
           </button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
@@ -983,6 +986,7 @@ const RegistrationApp = {
     const registrationOpen = ref(false);        // Whether registration is currently open
     const capacity = ref({
       isAtCapacity: false,                       // Whether event is at capacity
+      joinsWaitlist: false,                     // Full, or an open seat that belongs to someone waiting
       confirmedCount: 0,                        // Number of confirmed registrations
       playerCap: fallbackPlayerCap,             // Maximum capacity
       spotsAvailable: 0,                        // Available spots
@@ -1257,6 +1261,7 @@ const RegistrationApp = {
       
       const updatedCapacity = {
         isAtCapacity: !!capacityData.roster_full,
+        joinsWaitlist: !!capacityData.roster_full || Number(capacityData.waitlist_count || 0) > 0,
         confirmedCount: Number(capacityData.confirmed_count || 0),
         playerCap: Number(capacityData.player_cap || defaultPlayerCap),
         spotsAvailable: Number(capacityData.spots_available || 0),
