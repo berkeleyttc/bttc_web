@@ -27,7 +27,7 @@ import {
   ALPHABET, pairProblem, isEntered, entered, invalidKeys, hasInvalid, groupState,
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
-  shadowFromSession, reseedDrafts, unsentGroups, unsentDraft,
+  shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -251,5 +251,35 @@ describe('the drafts against the server copy', () => {
   it('restored drafts replace the live ones, which belong to another event', () => {
     const draft = { 2: { '1_2': { a: '0', b: '3' } } };
     assert.deepEqual(reseedDrafts({ draft, saved: {}, shadow: shadow(), restored: {} }), shadow());
+  });
+});
+
+describe('what a save sent, and what waits behind it', () => {
+  const players = [{ user_id: 30, seed: 1 }, { user_id: 20, seed: 2 }, { user_id: 10, seed: 3 }];
+
+  it('names both users per cell and leaves out a half-typed pair', () => {
+    const { payload, sent } = cellsToSend({ '1_2': { a: '3', b: '0' }, '1_3': { a: '3', b: '' } }, players);
+    assert.deepEqual(payload, [{ user_a: 30, user_b: 20, games_a: '3', games_b: '0' }]);
+    assert.deepEqual(sent, { '1_2': { a: '3', b: '0' } });
+    assert.deepEqual(cellsToSend(undefined, players), { payload: [], sent: {} });
+  });
+
+  it('a score corrected while the group is saving still counts as unsent', () => {
+    // The server was sent 3/0. Copying the draft when the reply lands would call the
+    // 3/2 saved, and nothing on screen would ever say otherwise.
+    const draft = { '1_2': { a: '3', b: '0' } };
+    const { sent } = cellsToSend(draft, players);
+    draft['1_2'].b = '2';
+    assert.deepEqual(unsentGroups({ 1: draft }, { 1: sent }), [1]);
+  });
+
+  it('hands back every group that waited, once', () => {
+    const waiting = new Set([4, 2]);
+    assert.deepEqual(takeWaiting(waiting, null), [4, 2]);
+    assert.equal(waiting.size, 0);
+  });
+
+  it('never re-sends the group that just failed (ticket 19 Q10)', () => {
+    assert.deepEqual(takeWaiting(new Set([4, 2]), 4), [2]);
   });
 });

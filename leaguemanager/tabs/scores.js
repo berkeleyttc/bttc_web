@@ -60,7 +60,7 @@ import { session, drafts, isReadOnly, eventId, applySession } from '../store.js'
 import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
   groupState, dirty as dirtyIn, savedComplete as savedCompleteIn, submitProblem, autoSubmitDue,
-  pairsIn, clearGroupPrompt, clearAllPrompt,
+  pairsIn, clearGroupPrompt, clearAllPrompt, cellsToSend, takeWaiting,
 } from '../score-entry.js';
 
 /** Everything that navigates. Arrow keys are deliberately NOT intercepted. */
@@ -100,7 +100,7 @@ export const ScoresTab = {
     const savedOf = (n) => drafts.savedScores[n];
     const draftOf = (n) => drafts.scores[n];
 
-    let pending = false;   // a POST is in flight and another is owed. No timer, no debounce.
+    const waiting = new Set();   // groups that filled up while a POST was out. No timer.
 
     // ------------------------------------------------------------ group geometry
 
@@ -124,14 +124,6 @@ export const ScoresTab = {
       }
       return out;
     });
-
-    /** seed -> user_id, for the group being edited. */
-    const seatOf = (n) => {
-      const g = groupOf(n);
-      const m = new Map();
-      if (g) for (const p of g.players) m.set(p.seed, p.user_id);
-      return m;
-    };
 
     // ------------------------------------------------------------ the panel's numbers
 
@@ -239,12 +231,12 @@ export const ScoresTab = {
      *
      * No debounce. Q6 rejected it on three counts, one of which is that a debounce
      * window can straddle a transient invalid state and produce saves that silently do
-     * not happen. A POST already in flight sets `pending` and re-fires when it lands.
+     * not happen. A POST already in flight puts the group in `waiting`, tried when it lands.
      */
     function maybeAuto(g) {
       if (isReadOnly.value) return;
       if (!autoSubmitDue(draftOf(g), savedOf(g), pairsOf(g))) return;
-      if (busy.value) { pending = true; return; }
+      if (busy.value) { waiting.add(g); return; }
       post(g, true);
     }
 
@@ -264,22 +256,14 @@ export const ScoresTab = {
      */
     async function post(g, auto) {
       if (isReadOnly.value) return;
-      const seats = seatOf(g);
-      const cells = [];
-      for (const [k, c] of Object.entries(draftOf(g) || {})) {
-        if (!c.a || !c.b) continue;                  // blank means NOT YET ENTERED
-        const [lo, hi] = k.split('_').map(Number);
-        const ua = seats.get(lo);
-        const ub = seats.get(hi);
-        if (ua == null || ub == null) continue;
-        cells.push({ user_a: ua, user_b: ub, games_a: c.a, games_b: c.b });
-      }
+      const { payload, sent } = cellsToSend(draftOf(g), (groupOf(g) || { players: [] }).players);
+      let failed = null;
 
       busy.value = true;
       delete banner[g];
       try {
-        const body = await api.submitScores(g, cells, eventId.value);
-        drafts.savedScores[g] = JSON.parse(JSON.stringify(draftOf(g) || {}));
+        const body = await api.submitScores(g, payload, eventId.value);
+        drafts.savedScores[g] = sent;
         // The group leaves storage with this, because the shell stores only unsent ones
         // -- and never on lease eviction (ticket 14): an evicted tab keeps its draft,
         // read-only rather than discarded, so taking the lease back still has something
@@ -299,6 +283,7 @@ export const ScoresTab = {
         // The draft stays intact and editable, the dot stays on the pill, and NOTHING
         // RETRIES ITSELF -- a masked retry loop on a gym network is `#45`'s dead button
         // rebuilt.
+        failed = g;
         const code = err instanceof ApiError ? err.code : null;
         banner[g] = {
           title: (auto ? 'Auto-save failed — ' : '') + 'Group ' + g + ' was not saved',
@@ -309,7 +294,8 @@ export const ScoresTab = {
         };
       } finally {
         busy.value = false;
-        if (pending) { pending = false; maybeAuto(g); }
+        // The first one due sets `busy` again, which puts the rest back in `waiting`.
+        takeWaiting(waiting, failed).forEach(maybeAuto);
       }
     }
 

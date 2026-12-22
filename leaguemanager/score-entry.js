@@ -209,3 +209,31 @@ export function reseedDrafts({ draft, saved, shadow, restored = null }) {
   }
   return next;
 }
+
+/**
+ * One group's save: `payload` for the POST, and `sent`, the cells it carries, which become
+ * the group's shadow when it lands. Taken BEFORE the request, because the operator keeps
+ * typing while it is out. A half-typed pair is in neither, so it still counts as unsent.
+ */
+export function cellsToSend(cells, players) {
+  const idBySeed = new Map(players.map((p) => [p.seed, p.user_id]));
+  const payload = [];
+  const sent = {};
+  for (const [k, c] of Object.entries(cells || {})) {
+    const [ua, ub] = k.split('_').map((seed) => idBySeed.get(Number(seed)));
+    if (!isEntered(c) || ua == null || ub == null) continue;
+    payload.push({ user_a: ua, user_b: ub, games_a: c.a, games_b: c.b });
+    sent[k] = { a: c.a, b: c.b };
+  }
+  return { payload, sent };
+}
+
+/**
+ * Empty the set of groups that filled up during a save, returning the ones to try now. The
+ * group whose save just failed is not one of them: nothing retries itself (ticket 19 Q10).
+ */
+export function takeWaiting(waiting, failed) {
+  const due = [...waiting].filter((g) => g !== failed);
+  waiting.clear();
+  return due;
+}
