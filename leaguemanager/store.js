@@ -26,6 +26,8 @@
  */
 const { reactive, computed } = window.Vue;
 
+import { shadowFromSession, reseedDrafts } from './score-entry.js';
+
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
  *
@@ -55,8 +57,14 @@ export const session = reactive({
   bracketsStale: false,
 });
 
-/** Apply a `GET /rr/session` payload, or anything else shaped like one. */
-export function applySession(payload) {
+/**
+ * Apply a `GET /rr/session` payload, or anything else shaped like one.
+ *
+ * The score drafts are reseeded HERE rather than in the Scores tab, so every session read
+ * treats them the same whichever tab is open. `restoredScores` is storage's copy, passed
+ * by the cold load only (`persist.js` `draftsToRestore`).
+ */
+export function applySession(payload, restoredScores = null) {
   if (!payload) return;
   session.event = payload.event ?? null;
   session.settings = payload.settings ?? null;
@@ -72,6 +80,11 @@ export function applySession(payload) {
   session.rrPublish = payload.rr_publish ?? {};
   session.drawCommitted = !!payload.draw_committed;
   session.bracketsStale = !!payload.brackets_stale;
+  const shadow = shadowFromSession(session.groups, session.matches);
+  drafts.scores = reseedDrafts({
+    draft: drafts.scores, saved: drafts.savedScores, shadow, restored: restoredScores,
+  });
+  drafts.savedScores = shadow;
   session.loaded = true;
 }
 
@@ -128,11 +141,14 @@ export function appendMember(row) {
  * The design keys its `matchResults` `g<gi>_<idA>_<idB>`, baking the GROUP INDEX into
  * the key so a re-draw silently orphans every score. These are keyed by seed pair
  * inside a group, per ticket 19 Q9.
+ *
+ * `applySession` REPLACES both score objects, so read them through `drafts` every time and
+ * never hold a reference to one.
  */
 export const drafts = reactive({
   scores: {},        // { "<group>": { "<loSeed>_<hiSeed>": {a, b} } }  -- typed
   savedScores: {},   // the same shape, as last confirmed by the server
-  draw: null,        // {spec, sizes, tables, groups, moves, solutionIndex, tableCount}
+  draw: null,        // `persist.js` `readDraw`'s shape
 });
 
 /**

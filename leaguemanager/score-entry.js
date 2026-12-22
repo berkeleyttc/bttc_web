@@ -149,3 +149,63 @@ export function clearGroupPrompt(g, pairs) {
 export function clearAllPrompt(groups) {
   return 'Clear results for ALL ' + groups.length + ' groups? ' + totalPairs(groups) + ' matches.';
 }
+
+const copy = (o) => JSON.parse(JSON.stringify(o));
+
+/**
+ * What the server holds, in the drafts' shape: `{ <ordinal>: { '<lo>_<hi>': {a, b} } }`.
+ *
+ * `matches` is flat and **always lower `user_id` first** -- CHECK-enforced server-side.
+ * The grid is keyed by SEED pair, so every match has to be re-oriented on the way in,
+ * taking its games with it. Getting that flip wrong would silently transpose every score
+ * in the group, which is the one bug here that would look plausible on screen.
+ */
+export function shadowFromSession(groups, matches) {
+  const out = {};
+  for (const g of groups) {
+    const seedById = new Map(g.players.map((p) => [p.user_id, p.seed]));
+    const cells = {};
+    for (const m of matches) {
+      const sa = seedById.get(m.user_a);
+      const sb = seedById.get(m.user_b);
+      if (sa == null || sb == null) continue;
+      const flip = sa > sb;
+      cells[flip ? sb + '_' + sa : sa + '_' + sb] = {
+        a: flip ? m.games_b : m.games_a,
+        b: flip ? m.games_a : m.games_b,
+      };
+    }
+    out[g.ordinal] = cells;
+  }
+  return out;
+}
+
+/** Groups whose draft differs from the server's copy, a cleared one included. */
+export function unsentGroups(draft, saved) {
+  return Object.keys(draft).filter((g) => dirty(draft[g], saved[g]))
+    .map(Number).sort((a, b) => a - b);
+}
+
+/** Only those groups: this is what goes to `sessionStorage`. */
+export function unsentDraft(draft, saved) {
+  return Object.fromEntries(unsentGroups(draft, saved).map((g) => [g, draft[g]]));
+}
+
+/**
+ * The drafts after a session read. A clean group takes the server's copy, so another
+ * operator's correction shows; a dirty one keeps what was typed. A group the draw no
+ * longer has is dropped, because nobody could submit or clear it.
+ *
+ * `restored` is what a reload read back from storage, and it replaces `draft`. There is no
+ * old shadow to compare it with, and none is needed: only unsent groups are stored, so
+ * being there is what makes a group unsent -- `{}`, a clear that was not sent, included.
+ */
+export function reseedDrafts({ draft, saved, shadow, restored = null }) {
+  const from = restored || draft;
+  const next = {};
+  for (const g of Object.keys(shadow)) {
+    const keep = from[g] && (restored || dirty(from[g], saved[g]));
+    next[g] = keep ? from[g] : copy(shadow[g]);
+  }
+  return next;
+}

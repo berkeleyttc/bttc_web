@@ -27,6 +27,7 @@ import {
   ALPHABET, pairProblem, isEntered, entered, invalidKeys, hasInvalid, groupState,
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
+  shadowFromSession, reseedDrafts, unsentGroups, unsentDraft,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -182,5 +183,73 @@ describe('the Clear controls -- ticket 19 Q11, the count is computed, never tran
     const text = clearAllPrompt(reference);
     assert.equal(text, 'Clear results for ALL 10 groups? 180 matches.');
     assert.doesNotMatch(text, /335/);
+  });
+});
+
+describe('the drafts against the server copy', () => {
+  // Seeds run against user_id order here on purpose: seed 1 is the HIGHER id.
+  const groups = [
+    { ordinal: 1, players: [{ user_id: 30, seed: 1 }, { user_id: 20, seed: 2 }, { user_id: 10, seed: 3 }] },
+    { ordinal: 2, players: [{ user_id: 40, seed: 1 }, { user_id: 50, seed: 2 }] },
+  ];
+  const matches = [
+    { user_a: 20, user_b: 30, games_a: '1', games_b: '3' },
+    { user_a: 40, user_b: 50, games_a: 'D', games_b: '0' },
+  ];
+  const shadow = () => shadowFromSession(groups, matches);
+
+  it('turns each match to face its seeds, taking the games with it', () => {
+    assert.deepEqual(shadow(), {
+      1: { '1_2': { a: '3', b: '1' } },
+      2: { '1_2': { a: 'D', b: '0' } },
+    });
+    assert.deepEqual(shadowFromSession(groups, []), { 1: {}, 2: {} });
+  });
+
+  it('counts a group as unsent only when it differs from the server', () => {
+    assert.deepEqual(unsentGroups(shadow(), shadow()), [], 'a fully saved night has no draft');
+    const edited = shadow(); edited[2]['1_2'].b = '1';
+    assert.deepEqual(unsentGroups(edited, shadow()), [2]);
+    assert.deepEqual(unsentDraft(edited, shadow()), { 2: { '1_2': { a: 'D', b: '1' } } });
+    assert.deepEqual(unsentGroups({ ...shadow(), 1: {} }, shadow()), [1], 'cleared, not sent');
+    assert.deepEqual(unsentGroups({}, shadow()), [], 'a group never opened is not a clear');
+  });
+
+  it('a clean group takes another operator’s correction; a dirty one keeps its draft', () => {
+    const draft = shadow(); draft[2]['1_2'].b = '1';
+    const now = shadow(); now[1]['1_2'].b = '2'; now[2]['1_2'].b = '3';
+    const next = reseedDrafts({ draft, saved: shadow(), shadow: now });
+    assert.deepEqual(next, { 1: { '1_2': { a: '3', b: '2' } }, 2: { '1_2': { a: 'D', b: '1' } } });
+    next[1]['1_2'].a = '0';
+    assert.equal(now[1]['1_2'].a, '3', 'the draft must not share cells with the shadow');
+  });
+
+  it('keeps a clear that was not sent', () => {
+    const draft = { ...shadow(), 1: {} };
+    assert.deepEqual(reseedDrafts({ draft, saved: shadow(), shadow: shadow() })[1], {});
+  });
+
+  it('drops a draft whose group the draw no longer has', () => {
+    const draft = { ...shadow(), 9: { '1_2': { a: '3', b: '0' } } };
+    assert.deepEqual(Object.keys(reseedDrafts({ draft, saved: shadow(), shadow: shadow() })), ['1', '2']);
+  });
+
+  it('on a reload a stored group wins by being stored, an empty one included', () => {
+    // There is no old shadow after a reload, so `{}` against nothing would read as clean
+    // and the unsent clear would be lost.
+    const restored = { 1: {} };
+    const next = reseedDrafts({ draft: {}, saved: {}, shadow: shadow(), restored });
+    assert.deepEqual(next, { 1: {}, 2: shadow()[2] });
+    assert.deepEqual(unsentGroups(next, shadow()), [1]);
+  });
+
+  it('an empty group the page merely rendered is not a clear', () => {
+    const next = reseedDrafts({ draft: { 1: {} }, saved: {}, shadow: shadow() });
+    assert.deepEqual(next, shadow());
+  });
+
+  it('restored drafts replace the live ones, which belong to another event', () => {
+    const draft = { 2: { '1_2': { a: '0', b: '3' } } };
+    assert.deepEqual(reseedDrafts({ draft, saved: {}, shadow: shadow(), restored: {} }), shadow());
   });
 });

@@ -46,7 +46,7 @@
  *
  * The cell and group RULES -- the `3`/`3` pair, entered, dirty, the `savedComplete`
  * latch, the Submit button's reason and the auto-submit edge -- live in
- * `../score-entry.js`, and this file keeps only closures over `draft[n]` / `saved[n]`
+ * `../score-entry.js`, and this file keeps only closures over the two drafts
  * under the same names the template used. They were measured untested here: deleting
  * `!hasInvalid(...)` from both write paths below left `node --test` green, because
  * nothing inside `setup()` can be imported by it. `test/score-entry.test.js` now holds
@@ -57,7 +57,6 @@ const { ref, reactive, computed, watch, onMounted } = window.Vue;
 import { api } from '../client.js';
 import { ApiError } from '../api.js';
 import { session, drafts, isReadOnly, eventId, applySession } from '../store.js';
-import { writeDraft, clearDraftGroup } from '../persist.js';
 import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
   groupState, dirty as dirtyIn, savedComplete as savedCompleteIn, submitProblem, autoSubmitDue,
@@ -95,8 +94,11 @@ export const ScoresTab = {
     // two objects per group. It is what makes the completeness EDGE computable and the
     // pill's unsaved dot a structural diff rather than a flag someone has to remember
     // to clear. Never written optimistically; only ever from a landed response.
-    const saved = drafts.savedScores;
-    const draft = drafts.scores;
+    //
+    // Both are read through `drafts` every time: `applySession` replaces the objects, and
+    // a tab holding the old one would show and save cells nothing else can see.
+    const savedOf = (n) => drafts.savedScores[n];
+    const draftOf = (n) => drafts.scores[n];
 
     let pending = false;   // a POST is in flight and another is owed. No timer, no debounce.
 
@@ -131,39 +133,11 @@ export const ScoresTab = {
       return m;
     };
 
-    // ------------------------------------------------------------ the saved shadow
+    // ------------------------------------------------------------ the panel's numbers
 
-    /**
-     * Seed the shadow and the panel from the cold load.
-     *
-     * `session.matches` is flat and **always lower `user_id` first** -- CHECK-enforced
-     * server-side. The grid is keyed by SEED pair, so every match has to be re-oriented
-     * on the way in, taking its games with it. Getting that flip wrong would silently
-     * transpose every score in the group, which is the one bug here that would look
-     * plausible on screen.
-     */
+    /** The panel from the cold load. The drafts are `applySession`'s to reseed. */
     function seedFromSession() {
       for (const g of session.groups) {
-        const seedById = new Map(g.players.map((p) => [p.user_id, p.seed]));
-        const cells = {};
-        for (const m of session.matches) {
-          const sa = seedById.get(m.user_a);
-          const sb = seedById.get(m.user_b);
-          if (sa == null || sb == null) continue;
-          const [lo, hi] = sa < sb ? [sa, sb] : [sb, sa];
-          const flip = sa > sb;
-          cells[lo + '_' + hi] = {
-            a: flip ? m.games_b : m.games_a,
-            b: flip ? m.games_a : m.games_b,
-          };
-        }
-        saved[g.ordinal] = cells;
-        // A restored sessionStorage draft WINS over the server copy for a group,
-        // because it is by definition newer -- it is what the operator typed and has
-        // not sent. Groups with no draft take the server's.
-        if (!draft[g.ordinal] || Object.keys(draft[g.ordinal]).length === 0) {
-          draft[g.ordinal] = JSON.parse(JSON.stringify(cells));
-        }
         if (session.standings && session.standings[String(g.ordinal)]) {
           standings[g.ordinal] = session.standings[String(g.ordinal)];
         }
@@ -189,21 +163,13 @@ export const ScoresTab = {
      * reloads mid-evening sees the night's scores gone and may re-enter them.
      *
      * `applySession` sets `loaded` LAST, so this fires only once the whole payload has
-     * landed. `seedFromSession` already lets a restored draft win over the server copy,
-     * so re-running it cannot discard anything the operator has typed.
+     * landed.
      */
     watch(() => session.loaded, (yes) => { if (yes) seedFromSession(); });
 
-    // Mirrored to `bttc_lm_draft_v1_<event_id>` on every keystroke (ticket 19 Q9).
-    // In-memory-only satisfies every requirement tickets 13 and 14 state, because
-    // those all happen within a live page -- and loses the draft to an accidental F5.
-    watch(draft, () => {
-      if (eventId.value != null) writeDraft(window.sessionStorage, eventId.value, draft);
-    }, { deep: true });
-
     // ------------------------------------------------------------ cell state
 
-    const cellsOf = (n) => draft[n] || (draft[n] = {});
+    const cellsOf = (n) => drafts.scores[n] || (drafts.scores[n] = {});
     const val = (k, side) => (cellsOf(cur.value)[k] || {})[side] || '';
 
     // Every rule below is `score-entry.js`'s, closed over this tab's two objects. The
@@ -215,11 +181,11 @@ export const ScoresTab = {
     const invalidKeys = computed(() => invalidKeysIn(cellsOf(cur.value))
       .map((k) => k.replace('_', ' v ')));
 
-    const entered = (n) => enteredIn(draft[n]);
-    const hasInvalid = (n) => hasInvalidIn(draft[n]);
-    const state = (n) => groupState(draft[n], pairsOf(n));
-    const dirty = (n) => dirtyIn(draft[n], saved[n]);
-    const savedComplete = (n) => savedCompleteIn(saved[n], pairsOf(n));
+    const entered = (n) => enteredIn(draftOf(n));
+    const hasInvalid = (n) => hasInvalidIn(draftOf(n));
+    const state = (n) => groupState(draftOf(n), pairsOf(n));
+    const dirty = (n) => dirtyIn(draftOf(n), savedOf(n));
+    const savedComplete = (n) => savedCompleteIn(savedOf(n), pairsOf(n));
 
     // ------------------------------------------------------------ the keystroke filter
 
@@ -277,13 +243,13 @@ export const ScoresTab = {
      */
     function maybeAuto(g) {
       if (isReadOnly.value) return;
-      if (!autoSubmitDue(draft[g], saved[g], pairsOf(g))) return;
+      if (!autoSubmitDue(draftOf(g), savedOf(g), pairsOf(g))) return;
       if (busy.value) { pending = true; return; }
       post(g, true);
     }
 
     // One predicate for the button and its label: the reason IS the disablement.
-    const submitReason = computed(() => submitProblem(draft[cur.value], saved[cur.value],
+    const submitReason = computed(() => submitProblem(draftOf(cur.value), savedOf(cur.value),
       { readOnly: isReadOnly.value, busy: busy.value }) ?? '');
     const canSubmit = computed(() => submitReason.value === '');
 
@@ -300,7 +266,7 @@ export const ScoresTab = {
       if (isReadOnly.value) return;
       const seats = seatOf(g);
       const cells = [];
-      for (const [k, c] of Object.entries(draft[g] || {})) {
+      for (const [k, c] of Object.entries(draftOf(g) || {})) {
         if (!c.a || !c.b) continue;                  // blank means NOT YET ENTERED
         const [lo, hi] = k.split('_').map(Number);
         const ua = seats.get(lo);
@@ -313,11 +279,11 @@ export const ScoresTab = {
       delete banner[g];
       try {
         const body = await api.submitScores(g, cells, eventId.value);
-        saved[g] = JSON.parse(JSON.stringify(draft[g] || {}));
-        // Cleared per group WHEN THAT GROUP'S POST LANDS -- and never on lease
-        // eviction (ticket 14): an evicted tab keeps its draft, read-only rather than
-        // discarded, so taking the lease back still has something to commit.
-        if (eventId.value != null) clearDraftGroup(window.sessionStorage, eventId.value, g);
+        drafts.savedScores[g] = JSON.parse(JSON.stringify(draftOf(g) || {}));
+        // The group leaves storage with this, because the shell stores only unsent ones
+        // -- and never on lease eviction (ticket 14): an evicted tab keeps its draft,
+        // read-only rather than discarded, so taking the lease back still has something
+        // to commit.
         if (body.standings) standings[g] = body.standings;
         if (body.results_stale != null) session.resultsStale = body.results_stale;
         if (body.results_applied != null) session.resultsApplied = body.results_applied;
@@ -371,7 +337,7 @@ export const ScoresTab = {
     async function clearGroup(g) {
       if (isReadOnly.value) return;
       if (!window.confirm(clearGroupPrompt(g, pairsOf(g)))) return;
-      draft[g] = {};
+      drafts.scores[g] = {};
       await post(g, false);            // an empty payload deletes this group's rows
     }
 
@@ -379,7 +345,7 @@ export const ScoresTab = {
       if (isReadOnly.value) return;
       if (!window.confirm(clearAllPrompt(session.groups))) return;
       for (const g of session.groups) {
-        draft[g.ordinal] = {};
+        drafts.scores[g.ordinal] = {};
         await post(g.ordinal, false);
       }
     }

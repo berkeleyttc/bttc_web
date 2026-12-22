@@ -19,8 +19,8 @@ import assert from 'node:assert/strict';
 
 import {
   KEYS, DRAFT_VERSION, draftKey, drawKey,
-  readDraft, writeDraft, clearDraftGroup,
-  readDraw, writeDraw, clearDraw,
+  readDraft, writeDraft,
+  readDraw, writeDraw, clearDraw, drawDraftIsLive, draftsToRestore,
   sessionId, readAuth, writeAuth, clearAuth, operatorFromToken,
 } from '../persist.js';
 
@@ -54,8 +54,11 @@ describe('the uncommitted draw survives a reload — ticket 23 Q17', () => {
     tables: [3, 3, 3, 3, 3, 2, 3, 3, 3, 3],
     groups: [[812, 44, 907, 12, 655, 78], [301, 99, 1042, 6, 570, 233]],
     moves: [{ userId: 907, from: 1, to: 2 }, { userId: 570, from: 2, to: 1 }],
-    solutionIndex: 0,
+    solutionIndex: 1,
     tableCount: 20,
+    customSpec: '6², (5, 5)³, 7²',
+    promotionGap: 50,
+    redrawing: true,
   };
 
   it('round-trips through the key byte for byte', () => {
@@ -71,6 +74,24 @@ describe('the uncommitted draw survives a reload — ticket 23 Q17', () => {
     const s = fakeStorage();
     writeDraw(s, EVENT, built);
     assert.deepEqual(readDraw(s, EVENT).moves, built.moves);
+  });
+
+  it('still reads a draft stored before the last three fields existed', () => {
+    const s = fakeStorage({ [drawKey(EVENT)]: JSON.stringify({ v: DRAFT_VERSION, groups: [[1]] }) });
+    const back = readDraw(s, EVENT);
+    assert.equal(back.customSpec, null);
+    assert.equal(back.promotionGap, null);
+    assert.equal(back.redrawing, false);
+  });
+
+  it('reopens a committed draw only for a re-draw', () => {
+    // The Draw List writes a draft with no operator edit, so a plain one must not unlock
+    // a draw another operator has committed since.
+    assert.equal(drawDraftIsLive(built, true), true);
+    assert.equal(drawDraftIsLive({ ...built, redrawing: false }, true), false);
+    assert.equal(drawDraftIsLive({ ...built, redrawing: false }, false), true);
+    assert.equal(drawDraftIsLive({ ...built, groups: [] }, false), false);
+    assert.equal(drawDraftIsLive(null, false), false);
   });
 
   it('is event-scoped, so last Friday’s draw cannot surface', () => {
@@ -126,24 +147,43 @@ describe('the score draft — ticket 19 Q9', () => {
     assert.deepEqual(readDraft(s, EVENT), spellings);
   });
 
-  it('clears one group when that group’s POST lands, leaving the others', () => {
+  it('removes the key when nothing is unsent', () => {
     const s = fakeStorage();
     writeDraft(s, EVENT, draft);
-    const left = clearDraftGroup(s, EVENT, 6);
-    assert.deepEqual(Object.keys(left), ['7']);
-    assert.deepEqual(readDraft(s, EVENT), { 7: draft[7] });
-  });
-
-  it('removes the key entirely once the last group is cleared', () => {
-    const s = fakeStorage();
-    writeDraft(s, EVENT, { 6: draft[6] });
-    clearDraftGroup(s, EVENT, 6);
+    assert.equal(writeDraft(s, EVENT, {}), true);
     assert.equal(s.getItem(draftKey(EVENT)), null);
   });
 
   it('uses a different key from the draw draft', () => {
     // One key holding two shapes is the bttc_roster_cache failure ticket 04 measured.
     assert.notEqual(draftKey(EVENT), drawKey(EVENT));
+  });
+});
+
+describe('which drafts a session read restores', () => {
+  const stored = () => {
+    const s = fakeStorage();
+    writeDraft(s, EVENT, { 3: { '1_2': { a: '3', b: '' } } });
+    writeDraw(s, EVENT, { groups: [[1, 2]], moves: [{ userId: 1, to: 2 }] });
+    return s;
+  };
+
+  it('restores both on the first load', () => {
+    const got = draftsToRestore(stored(), { loaded: false, eventId: null }, EVENT);
+    assert.deepEqual(got.scores, { 3: { '1_2': { a: '3', b: '' } } });
+    assert.deepEqual(got.draw.moves, [{ userId: 1, to: 2 }]);
+  });
+
+  it('leaves the live drafts alone when the same event is read again', () => {
+    // A granted takeover re-runs the cold load; what is on screen is newer than storage.
+    assert.equal(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, EVENT), null);
+  });
+
+  it('swaps to the new event’s drafts when the event changes', () => {
+    assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, 42),
+      { scores: {}, draw: null });
+    assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, null),
+      { scores: {}, draw: null });
   });
 });
 

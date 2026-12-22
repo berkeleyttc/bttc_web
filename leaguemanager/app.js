@@ -30,13 +30,14 @@ const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
 import { isAuthExpired, LEASE_LOST, remedyFor, ApiError } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
-  readAuth, writeAuth, clearAuth, readDraft, readDraw, operatorFromToken,
+  readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, draftsToRestore, operatorFromToken,
 } from './persist.js';
 import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner,
 } from './store.js';
 import { nextPollDelay } from './lock-cadence.js';
+import { unsentGroups, unsentDraft } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
 import { DrawTab } from './tabs/draw.js';
@@ -357,15 +358,12 @@ const Shell = {
     /**
      * Is there anything in this tab that a commit would save?
      *
-     * Deliberately structural rather than a flag: `drafts.draw` is `null` when there is
-     * none (`persist.js`), and `drafts.scores` is keyed by group, so a group whose cells
-     * were all cleared leaves an empty object behind that is not a draft.
+     * Deliberately structural rather than a flag. A score group counts only while it
+     * differs from what the server holds, so a night that is fully saved hands over at once.
      */
     function hasDraft() {
-      const draw = drafts.draw;
-      if (draw && Array.isArray(draw.groups) && draw.groups.length) return true;
-      return Object.values(drafts.scores || {})
-        .some((g) => g && Object.keys(g).length > 0);
+      return drawDraftIsLive(drafts.draw, session.drawCommitted)
+        || unsentGroups(drafts.scores, drafts.savedScores).length > 0;
     }
 
     function deadlinePassed(grantAfter) {
@@ -461,19 +459,18 @@ const Shell = {
         const claims = operatorFromToken((readAuth(window.sessionStorage) || {}).token);
         if (claims) lock.userId = claims.user_id;
         const s = await guard(() => api.getSession());
-        if (s) applySession(s);
+        if (s) {
+          const restored = draftsToRestore(window.sessionStorage,
+            { loaded: session.loaded, eventId: eventId.value }, s.event ? s.event.id : null);
+          if (restored) drafts.draw = restored.draw;
+          applySession(s, restored && restored.scores);
+        }
 
         // All 1,143, ONCE. 52 KB raw / 14 KB gzipped, measured. In memory only --
         // never persisted (Q18), because persisting it would recreate the exact
         // failure ticket 04 found in `bttc_roster_cache`.
         const m = await guard(() => api.getMembers());
         if (m) { members.all = m.members || []; members.loaded = true; }
-
-        // Restore both client-side drafts before anything can overwrite them.
-        if (eventId.value != null) {
-          drafts.scores = readDraft(window.sessionStorage, eventId.value);
-          drafts.draw = readDraw(window.sessionStorage, eventId.value);
-        }
 
         await acquireLease();
         await pollLock();
@@ -485,6 +482,15 @@ const Shell = {
         fatal.value = err instanceof ApiError ? (err.remedy || err.message) : String(err);
       }
     }
+
+    // The unsent scores, mirrored to storage on every keystroke (ticket 19 Q9). In the
+    // shell and not in the Scores tab, because a POST can land, or a session read reseed
+    // the drafts, while another tab is open.
+    watch([() => drafts.scores, () => drafts.savedScores], () => {
+      if (eventId.value == null) return;
+      writeDraft(window.sessionStorage, eventId.value,
+        unsentDraft(drafts.scores, drafts.savedScores));
+    }, { deep: true });
 
     // The one place this app touches an element outside its own render tree, and it
     // is the shell that does it. `print.css:131` puts the preview opt-in on

@@ -42,7 +42,7 @@ export const KEYS = Object.freeze({
   SESSION_ID: 'bttc_lm_session_id',
 });
 
-/** Ticket 19 Q9. Cleared per group when that group's POST lands; NEVER on eviction. */
+/** Ticket 19 Q9. A group leaves it when its POST lands; NEVER on eviction. */
 export const draftKey = (eventId) => 'bttc_lm_draft_v1_' + eventId;
 
 /** Ticket 23 Q17. Cleared when `POST /rr/draw` returns 200. */
@@ -88,23 +88,17 @@ export function readDraft(storage, eventId) {
   return stored.groups || {};
 }
 
-export function writeDraft(storage, eventId, groups) {
-  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups });
-}
-
 /**
- * Clear one group, because its POST landed.
+ * `groups` holds only the UNSENT groups (`score-entry.js` `unsentDraft`), so a group
+ * leaves storage when its POST lands, and with none left the key goes.
  *
- * **Never called on lease eviction** (ticket 14): an evicted tab keeps its draft,
+ * **Lease eviction writes nothing here** (ticket 14): an evicted tab keeps its draft,
  * read-only rather than discarded, so that taking the lease back still has something
  * to commit.
  */
-export function clearDraftGroup(storage, eventId, groupOrdinal) {
-  const groups = readDraft(storage, eventId);
-  delete groups[String(groupOrdinal)];
-  if (Object.keys(groups).length === 0) remove(storage, draftKey(eventId));
-  else writeDraft(storage, eventId, groups);
-  return groups;
+export function writeDraft(storage, eventId, groups) {
+  if (Object.keys(groups).length === 0) { remove(storage, draftKey(eventId)); return true; }
+  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups });
 }
 
 // ----------------------------------------------------------------- the draw draft
@@ -132,6 +126,9 @@ export function readDraw(storage, eventId) {
     moves: Array.isArray(stored.moves) ? stored.moves : [],
     solutionIndex: Number.isInteger(stored.solutionIndex) ? stored.solutionIndex : 0,
     tableCount: stored.tableCount ?? null,
+    customSpec: stored.customSpec ?? null,
+    promotionGap: stored.promotionGap ?? null,
+    redrawing: !!stored.redrawing,
   };
 }
 
@@ -145,12 +142,37 @@ export function writeDraw(storage, eventId, draw) {
     moves: draw.moves || [],
     solutionIndex: draw.solutionIndex || 0,
     tableCount: draw.tableCount ?? null,
+    customSpec: draw.customSpec ?? null,
+    promotionGap: draw.promotionGap ?? null,
+    redrawing: !!draw.redrawing,
   });
+}
+
+/**
+ * Is this draft work a commit would save? The Draw List writes one with no operator edit,
+ * so once a draw is committed only a draft that says `redrawing` counts; a plain one must
+ * not reopen a draw another operator committed.
+ */
+export function drawDraftIsLive(draw, committed) {
+  return !!(draw && draw.groups && draw.groups.length && (!committed || draw.redrawing));
 }
 
 /** Cleared on `POST /rr/draw` 200, and only then. */
 export function clearDraw(storage, eventId) {
   remove(storage, drawKey(eventId));
+}
+
+/**
+ * What a session read must restore BEFORE it is applied, or `null` for nothing.
+ *
+ * Before, because applying it re-renders the open tab, whose watchers then write that
+ * tab's defaults over the stored drafts. Only on the first load or a change of event: a
+ * granted takeover re-reads the same event, and the live drafts are newer than storage.
+ */
+export function draftsToRestore(storage, { loaded, eventId }, nextEventId) {
+  if (loaded && eventId === nextEventId) return null;
+  if (nextEventId == null) return { scores: {}, draw: null };
+  return { scores: readDraft(storage, nextEventId), draw: readDraw(storage, nextEventId) };
 }
 
 // ------------------------------------------------------------------- the identity

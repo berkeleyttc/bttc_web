@@ -51,7 +51,7 @@ import { ApiError } from '../api.js';
 import {
   session, drafts, applySession, isReadOnly, drawCommitted, redrawBanner, eventId,
 } from '../store.js';
-import { writeDraw, clearDraw } from '../persist.js';
+import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, errorOf, isTakenDown,
   clearsBracketsStale, bracketsNotice,
@@ -86,7 +86,13 @@ export const DrawTab = {
 
     const norm = (t) => String(t == null ? '' : t).replace(/\s+/g, '');
 
-    onMounted(() => {
+    // Once, when the session is here -- which on a reload is AFTER this tab mounts. Until
+    // it has run, nothing below may write a draft: it would be this tab's defaults, over
+    // the very draft waiting to be restored.
+    let restored = false;
+    function restore() {
+      if (restored || !session.loaded) return;
+      restored = true;
       if (session.settings) {
         if (session.settings.table_count) tableCount.value = session.settings.table_count;
         if (session.settings.promotion_gap != null) promotionGap.value = session.settings.promotion_gap;
@@ -95,13 +101,17 @@ export const DrawTab = {
       // whole draw client-side) and ticket 19 (only the SCORE draft persisted), an
       // accidental F5 at 7:20pm -- after six hand-moves -- lost all of it silently.
       const saved = drafts.draw;
-      if (saved) {
+      if (drawDraftIsLive(saved, drawCommitted.value)) {
         if (saved.tableCount) tableCount.value = saved.tableCount;
+        if (saved.promotionGap != null) promotionGap.value = saved.promotionGap;
         customSpec.value = saved.customSpec || null;
         solutionIndex.value = saved.solutionIndex || 0;
         moves.value = Object.fromEntries((saved.moves || []).map((m) => [m.userId, m.to]));
+        unlocked.value = drawCommitted.value;       // back into the re-draw it was
       }
-    });
+    }
+    onMounted(restore);
+    watch(() => session.loaded, restore);
 
     // ------------------------------------------------------------ the roster
 
@@ -410,8 +420,8 @@ export const DrawTab = {
 
     // ------------------------------------------------------------ persistence
 
-    watch([groups, moves, solutionIndex, tableCount, customSpec], () => {
-      if (eventId.value == null || !built.value) return;
+    watch([groups, moves, solutionIndex, tableCount, customSpec, promotionGap, unlocked], () => {
+      if (!restored || eventId.value == null || !built.value) return;
       // **Stop persisting once the draw is committed.** `commit()` calls `clearDraw`,
       // but `built` still computes from the roster, so without this guard the watch
       // fires immediately afterwards and writes the key straight back -- and a reload
@@ -431,6 +441,8 @@ export const DrawTab = {
         solutionIndex: solutionIndex.value,
         customSpec: customSpec.value,
         tableCount: tableCount.value,
+        promotionGap: promotionGap.value,
+        redrawing: unlocked.value,
       };
       drafts.draw = draft;
       writeDraw(window.sessionStorage, eventId.value, draft);
