@@ -163,6 +163,29 @@ export function parseSpec(text) {
 }
 
 /**
+ * Why the brackets pages cannot be laid out from these table counts, or `null`.
+ *
+ * Ticket 07: a group takes half a table to 3 tables, in halves, and a half is always
+ * shared with the next group. `POST /rr/draw` refuses the same draws with
+ * `GROUP_TABLES_INVALID` (`_refuse_unpublishable_tables` in `rr_session_service.py`).
+ */
+export function tableProblem(counts) {
+  const has = (i) => 'Group ' + (i + 1) + ' has ' + counts[i]
+    + (counts[i] === 1 ? ' table. ' : ' tables. ');
+  const whole = (n) => Number.isInteger(n);
+  const bad = counts.findIndex((n) => n < 0.5 || n > 3 || !whole(n * 2));
+  if (bad >= 0) return has(bad) + 'A group takes half a table to 3 tables, in halves.';
+  for (let i = 0; i < counts.length; i += 1) {
+    if (whole(counts[i])) continue;
+    if (i + 1 === counts.length || whole(counts[i + 1])) {
+      return has(i) + 'Its half table is shared, so the next group needs a half as well.';
+    }
+    i += 1;                                        // the pair is settled; skip its partner
+  }
+  return null;
+}
+
+/**
  * The operator-typed solution, validated the way legacy validates it.
  *
  * `TableAssignment.cs:485-497`: a spec that parses is still rejected when its players do
@@ -183,7 +206,8 @@ export function validateSpec(text, rosterCount) {
         + 'reduce the players at another?',
     };
   }
-  return { pairs, error: null };
+  const problem = tableProblem(pairs.map((p) => p[1]));
+  return problem ? { pairs: null, error: problem } : { pairs, error: null };
 }
 
 /**

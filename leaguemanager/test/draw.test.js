@@ -22,10 +22,11 @@ import { describe, it } from 'node:test';
 import {
   DISTRIBUTIONS, MAX_SOLUTIONS_LISTED, QUICK_SOLUTIONS, compareNameKeys, drawRoster,
   enumerateSolutions, hasQuickSolutionOption, nameKey, parseSpec, quickTablesUsed,
-  sliceInto, draw, validateSpec,
+  sliceInto, draw, validateSpec, tableProblem,
   promoteAllGroups, adjustLowestRankings, assignSeeds, resortGroup,
   REJECT_PROMOTION_MAX_GAP, MAX_PROMOTION_CANDIDATES,
 } from '../draw.js';
+import { assignTableLabels } from '../play-order.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const load = (n) => JSON.parse(readFileSync(here(`./fixtures/${n}.json`), 'utf8'));
@@ -281,6 +282,45 @@ describe('validateSpec — the operator typed it', () => {
     assert.equal(pairs, null);
     assert.match(error, /\(23\)/, 'names what was specified');
     assert.match(error, /\(65\)/, 'and what the roster holds');
+  });
+
+  // `POST /rr/draw` refuses these with GROUP_TABLES_INVALID, because the brackets pages
+  // cannot be laid out from them. Said while typing, the operator can still just retype.
+  it('refuses a group with more than 3 tables, naming the group', () => {
+    const { pairs, error } = validateSpec('6², 6/4', 12);
+    assert.equal(pairs, null);
+    assert.match(error, /Group 2 has 4 tables/);
+  });
+
+  it('refuses a half table that the next group does not share', () => {
+    assert.equal(tableProblem([1.5, 1.5, 2]), null);
+    assert.equal(tableProblem([1.5, 2.5, 0.5, 0.5, 3]), null);
+    assert.match(tableProblem([2, 1.5]), /Group 2 has 1\.5 tables.*half/);
+    assert.match(tableProblem([2.5, 2, 2]), /Group 1 has 2\.5 tables.*half/);
+    assert.match(tableProblem([2, 0]), /Group 2 has 0 tables/);
+    assert.match(tableProblem([1.25, 1.25]), /Group 1 has 1\.25 tables/);
+  });
+
+  it('refuses exactly what the table labels cannot be worked out for', () => {
+    // Every run of four in the legal range: the message and `assignTableLabels` must agree.
+    const sizes = [0.5, 1, 1.5, 2, 2.5, 3];
+    for (const a of sizes) for (const b of sizes) for (const c of sizes) for (const d of sizes) {
+      const counts = [a, b, c, d];
+      let labels = true;
+      try { assignTableLabels(counts, 20); } catch (e) { labels = false; }
+      assert.equal(tableProblem(counts) === null, labels, counts.join(', '));
+    }
+  });
+
+  it('accepts every solution the app offers by itself', () => {
+    for (const [n, specs] of Object.entries(QUICK_SOLUTIONS)) {
+      for (const spec of specs) assert.equal(validateSpec(spec, Number(n)).error, null, spec);
+    }
+    for (const n of [23, 40, 61]) {
+      for (const { cfg } of enumerateSolutions(n, 18)) {
+        assert.equal(validateSpec(cfg, n).error, null, cfg);
+      }
+    }
   });
 
   it('refuses a blank line, as the C# does by name', () => {

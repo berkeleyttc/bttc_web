@@ -80,9 +80,9 @@ export const GATED_MUTATIONS = Object.freeze([
 ]);
 
 /**
- * The thirty codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
+ * The thirty-two codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
  *
- * Ticket 23 Q14 wrote **eleven** and ticket 28 corrected it: the registry has thirty,
+ * Ticket 23 Q14 wrote **eleven** and ticket 28 corrected it: the registry had thirty,
  * and the eleven were missing `LEASE_HELD`, `REF_CONFLICT`, `NO_CHANGES`,
  * `ROSTER_FULL`, `NOT_ON_WAITLIST`, `WAITLIST_TRANSITION`, the four auth codes, ticket
  * 28 Q2's six and `INTERNAL`/`DB_BUSY`. A registry makes drift a diff instead of a
@@ -90,7 +90,7 @@ export const GATED_MUTATIONS = Object.freeze([
  * module rather than as literals, and the reason this mirror exists at all.
  *
  * `status` is carried so the mirror can be checked against the registry's own tally
- * (409 x19, 404 x3, 401 x3, 403 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
+ * (409 x21, 404 x3, 401 x3, 403 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
  * coins a code adds it **here and in `errors.py` in the same change**.
  */
 export const WIRE_CODES = Object.freeze({
@@ -101,6 +101,10 @@ export const WIRE_CODES = Object.freeze({
     'The roster is not what this draw was built from. Refresh the roster first, then check the draw and commit again.' },
   SCORES_EXIST: { status: 409, remedy:
     'Scores have already been entered, so the draw cannot be re-run. Clear those groups first.' },
+  RESULTS_APPLIED: { status: 409, remedy:
+    'Results have already been applied, so the draw cannot be re-run. Correct the scores, then run Generate Results again.' },
+  GROUP_TABLES_INVALID: { status: 409, remedy:
+    'Nothing was saved. Choose or type another solution on the Draw List tab, then commit again.' },
   DRAW_MISSING: { status: 409, remedy:
     'There is no draw yet. Commit the draw on the Draw List tab first.' },
   PLAYER_NOT_IN_GROUP: { status: 409, remedy:
