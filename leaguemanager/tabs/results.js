@@ -30,11 +30,7 @@
 const { ref, computed } = window.Vue;
 
 import { session } from '../store.js';
-import { MAX_PLAYERS_PER_GROUP } from '../draw.js';
-
-const SLOTS = MAX_PLAYERS_PER_GROUP;
-
-const fmt = (n) => (n == null ? '' : (n > 0 ? '+' : '') + n.toFixed(1));
+import { resultRows, OPPONENT_SLOTS } from '../results-rows.js';
 
 export const ResultsTab = {
   setup() {
@@ -54,84 +50,12 @@ export const ResultsTab = {
       return session.standings[String(g.ordinal)] || [];
     });
 
-    /** user_id -> the group's seat, for opponent labels and the pre-night rating. */
-    const seats = computed(() => {
-      const m = new Map();
-      if (group.value) for (const p of group.value.players) m.set(p.user_id, p);
-      return m;
-    });
+    const rows = computed(() => (group.value
+      ? resultRows(group.value, standings.value, session.matches) : []));
 
-    /**
-     * One row per player, with their matches laid out in **opponent-seed order** --
-     * the same order the rating chain accumulates in, and the same order the printed
-     * sheet's staircase row reads.
-     */
-    const rows = computed(() => {
-      const g = group.value;
-      if (!g) return [];
-      const opponents = g.players.slice().sort((a, b) => a.seed - b.seed);
+    const slotRange = Array.from({ length: OPPONENT_SLOTS }, (_, i) => i);
 
-      return standings.value.map((st) => {
-        const seat = seats.value.get(st.user_id);
-        const games = [];
-        const versus = [];
-        let total = 0;
-        let seen = false;
-
-        for (const opp of opponents) {
-          if (opp.user_id === st.user_id) continue;
-          const m = session.matches.find((x) =>
-            (x.user_a === st.user_id && x.user_b === opp.user_id)
-            || (x.user_b === st.user_id && x.user_a === opp.user_id));
-          if (!m) { games.push(null); versus.push(null); continue; }
-          const mine = m.user_a === st.user_id;
-          const my = mine ? m.games_a : m.games_b;
-          const theirs = mine ? m.games_b : m.games_a;
-          const delta = (mine ? m.delta_a : m.delta_b) ?? 0;
-          total += delta;
-          seen = true;
-          games.push({
-            label: my + '-' + theirs,
-            // A push (0-0, D-D and the two mixed spellings) is neither a win nor a
-            // loss. Ticket 19 Q4: row presence means ENTERED, not PLAYED.
-            cls: my === theirs ? '' : (my === '3' ? 'score-win' : 'score-loss'),
-          });
-          versus.push({
-            opponent: opp.first_name + ' ' + opp.last_name[0] + '(' + opp.seed + ')',
-            label: fmt(delta),
-          });
-        }
-        while (games.length < SLOTS - 1) { games.push(null); versus.push(null); }
-
-        const change = seen ? total : null;
-        // `change - 24 if change > 24 else 0`, on the SERVER's number. Recomputing the
-        // bonus here would be a second rating chain, which Q8 forbids -- this only
-        // splits a total the server already produced.
-        const bonus = change != null && change > 24 ? change - 24 : 0;
-
-        return {
-          place: st.place,
-          userId: st.user_id,
-          name: st.first_name + ' ' + st.last_name,
-          displayName: (st.first_name + ' ' + st.last_name).slice(0, 20),
-          ratingPre: st.rating_at_draw ?? (seat ? seat.rating_at_draw : ''),
-          ratingPost: st.rating_at_draw != null && change != null
-            ? Math.round(st.rating_at_draw + change + bonus) : '',
-          games,
-          versus,
-          matchesWon: st.matches_won,
-          gamesWon: st.games_won,
-          change: fmt(change),
-          bonus: bonus ? '+' + bonus.toFixed(1) : '',
-          totalChange: fmt(change == null ? null : change + bonus),
-          up: change != null && change >= 0,
-        };
-      });
-    });
-
-    const slotRange = computed(() => Array.from({ length: SLOTS - 1 }, (_, i) => i));
-
-    return { session, groups, group, cur, rows, slotRange, SLOTS };
+    return { session, groups, group, cur, rows, slotRange, OPPONENT_SLOTS };
   },
 
   template: `
@@ -151,9 +75,9 @@ export const ResultsTab = {
         <thead>
           <tr>
             <th>#</th><th>Player</th><th>Rtg Pre</th><th>Rtg Post</th>
-            <th :colspan="SLOTS - 1">Games (vs. opponents, in seed order)</th>
+            <th :colspan="OPPONENT_SLOTS">Games (vs. opponents, in seed order)</th>
             <th>Matches W</th><th>Games W</th><th>Rtg Δ</th><th>Bonus</th><th>Total Δ</th>
-            <th :colspan="SLOTS - 1">Δ vs. opponent</th>
+            <th :colspan="OPPONENT_SLOTS">Δ vs. opponent</th>
           </tr>
         </thead>
         <tbody>
@@ -186,7 +110,7 @@ export const ResultsTab = {
     <p class="lm-note">
       Places come from the six-key comparator — matches won, games won, head-to-head,
       games lost, pre-night rating, name — and are stored, so a later rename cannot
-      reorder a published page. Nothing on this screen is computed in the browser.
+      reorder a published page. The ratings are the server’s own numbers.
     </p>
   </div>
   `,
