@@ -28,8 +28,8 @@ upstream, so one careless stage-and-push publishes both credentials. Stage by pa
   rebuilding the rule — and every publish fails with *"Changes must be made through a pull request"*,
   a message that never mentions the port and that nothing detects.
 
-**At cutover, this repo is pushed first**, then `bttc_api` — three apps here (`registration/`,
-`signup/`, `roster/`) switch to reading status codes instead of `success: false`, and the public
+**At cutover, this repo is pushed first**, then `bttc_api` — two apps here (`registration/` and
+`signup/`) switch to reading status codes instead of `success: false`, and the public
 signup form is broken in the minutes between the two pushes.
 
 **The dev site is Netlify's deploy preview of the draft PR** from `feature/league-manager` to
@@ -86,9 +86,9 @@ Each app is a self-contained directory with its own `index.html`, JS, and CSS:
 - **`leaguemanager/`** — the Friday-night round-robin operator console. **The odd one out, deliberately:** native ES modules (`app.js` + `store.js` + `api.js` + seven `tabs/`), a `store.js` of named reactive exports rather than props-and-emits, its own error vocabulary in `api.js`, and its own design tokens in `ds.css` scoped to `#lm-app`. It loads **neither `env.js` nor `js/bttc-utils.js`** — see below.
 
 ### Shared utilities
-**`js/bttc-utils.js`** — Used across Vue apps: `getErrorMessage()`, `getFetchOptions()`, `handleApiResponse()`, `validatePhone()`, `formatPhoneNumber()`, `validateToken()`, `getSupportContact()`.
+**`js/bttc-utils.js`** — Used across Vue apps: `getErrorMessage()`, `getWireErrorMessage()`, `getFetchOptions()`, `handleApiResponse()`, `validatePhone()`, `formatPhoneNumber()`, `validateToken()`, `getSupportContact()`.
 
-**`leaguemanager/` uses none of them, and that is a decision rather than an oversight.** `getErrorMessage()` appends *"contact BTTC support at 510-926-6913 (TEXT ONLY)"* to every branch, which is right for a player stuck on a registration form and wrong for the operator, who **is** the person you would be calling. `leaguemanager/api.js` carries an operator vocabulary instead — thirty codes mirroring `bttc_api/helpers/errors.py`, each naming what to do. The cost is named rather than hidden: **two error-mapping functions on one origin.** There is also a mechanical reason: a module cannot `import` a bare top-level `const` from a classic script, so the dependency would be invisible to `node --test` and to any reader.
+**`leaguemanager/` uses none of them, and that is a decision rather than an oversight.** `getErrorMessage()` appends *"contact BTTC support at 510-926-6913 (TEXT ONLY)"* to every branch, which is right for a player stuck on a registration form and wrong for the operator, who **is** the person you would be calling. `leaguemanager/api.js` carries an operator vocabulary instead — thirty-two codes mirroring `bttc_api/helpers/errors.py`, each naming what to do. The cost is named rather than hidden: **two error-mapping functions on one origin.** There is also a mechanical reason: a module cannot `import` a bare top-level `const` from a classic script, so the dependency would be invisible to `node --test` and to any reader.
 
 `env.js` gains nothing for the same kind of reason: every setting that app needs comes from `GET /rr/session`, and declaring them a second time in a hand-edited file checked into git is drift with nothing to catch it.
 
@@ -96,8 +96,8 @@ Each app is a self-contained directory with its own `index.html`, JS, and CSS:
 `admin/` and `leaguemanager/` authenticate differently and **neither is wrong**. `netlify/functions/admin-login.js` mints a random hex token that nothing anywhere verifies, with hardcoded fallbacks, and `admin/shell.js` only ever checks its expiry client-side. `POST /rr/login` is HMAC-signed with a Fly secret and verified on every request. `admin/` is not migrated, by decision. Their `sessionStorage` keys are namespaced apart (`bttc_admin_*` against `bttc_lm_*`) so one app's stale session can never appear to authenticate the other — **do not share them.**
 
 ### Static content
-- `draw-brackets/` — Tournament bracket pages (generated externally and pasted in)
-- `results/` — Historical results (900+ subdirectories, not programmatically generated)
+- `draw-brackets/` — Bracket pages. Published by `bttc_api` from cutover; older files were made by the desktop app
+- `results/` — Results, 900+ subdirectories. New sessions are published by `bttc_api` from cutover; older files were made by the desktop app
 - Navigation is duplicated across HTML files — there is no templating system
 
 ## Key Constraints
