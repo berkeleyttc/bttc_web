@@ -28,6 +28,7 @@ const { reactive, computed } = window.Vue;
 
 import { shadowFromSession, reseedDrafts } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
+import { afterRosterRead, observeRoster, rosterDrift } from './roster-drift.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -86,6 +87,7 @@ export function applySession(payload, restoredScores = null) {
     draft: drafts.scores, saved: drafts.savedScores, shadow, restored: restoredScores,
   });
   drafts.savedScores = shadow;
+  rosterIsCurrent();
   session.loaded = true;
 }
 
@@ -102,6 +104,15 @@ export function applyRosterWrite(payload) {
   if (payload.waitlist) session.waitlist = payload.waitlist;
   if (payload.capacity) session.capacity = payload.capacity;
   if (payload.expected_purse != null) session.expectedPurse = payload.expected_purse;
+  rosterIsCurrent();
+}
+
+/**
+ * The roster on screen is the server's as of now. Called after every read and after every
+ * roster write of our own, which moves the server's timestamp and is not news.
+ */
+export function rosterIsCurrent() {
+  lock.roster = afterRosterRead(session.roster.length);
 }
 
 /**
@@ -166,8 +177,8 @@ export const lock = reactive({
   holder: null,               // {user_id, session_id, first_name, last_name, acquired_at}
   takeoverRequestedBy: null,
   grantAfter: null,
-  rosterCount: null,          // an OBSERVABLE, never sent back -- ticket 12 is not reversed
-  rosterUpdatedAt: null,
+  // OBSERVABLES, never sent back -- ticket 12 is not reversed. See `roster-drift.js`.
+  roster: { count: null, updatedAt: null, seenAt: null },
   polling: false,
   heldOnce: false,            // has THIS tab ever held the lease? see `lost`
   lost: false,                // set only when a tab that HELD the lease was evicted
@@ -180,8 +191,7 @@ export function applyLock(payload) {
   if (isHolder(lock.holder)) lock.heldOnce = true;
   lock.takeoverRequestedBy = payload.takeover_requested_by ?? null;
   lock.grantAfter = payload.grant_after ?? null;
-  if (payload.roster_count != null) lock.rosterCount = payload.roster_count;
-  if (payload.roster_updated_at != null) lock.rosterUpdatedAt = payload.roster_updated_at;
+  lock.roster = observeRoster(lock.roster, payload);
 }
 
 /**
@@ -223,6 +233,10 @@ export function isHolder(who) {
  * operator out of the tab they spend the evening in.
  */
 export const drawCommitted = computed(() => session.drawCommitted);
+
+/** "2 players registered since you loaded." (ticket 14 Q5), or null. */
+export const rosterNotice = computed(() => (session.loaded
+  ? rosterDrift(lock.roster, session.roster.length) : null));
 
 /** Convenience for the many calls that take an optional `event_id`. */
 export const eventId = computed(() => (session.event ? session.event.id : null));

@@ -50,7 +50,7 @@ describe('every shipped module is a well-formed ES module', () => {
     assert.ok(files.length >= 8, 'expected the app plus its seven tabs, found ' + files.length);
     for (const name of ['api.js', 'app.js', 'store.js', 'persist.js', 'client.js',
                         'search.js', 'draw.js', 'play-order.js', 'print.js',
-                        'member-form.js', 'score-entry.js']) {
+                        'member-form.js', 'score-entry.js', 'roster-drift.js']) {
       assert.ok(files.some((f) => basename(f) === name), name + ' is missing');
     }
     for (const tab of ['roster', 'draw', 'printing', 'scores', 'finalize', 'results', 'settings']) {

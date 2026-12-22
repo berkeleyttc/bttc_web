@@ -78,7 +78,7 @@ export const SettingsTab = {
     }
 
     const heldSince = computed(() => clockTime(lock.holder && lock.holder.acquired_at));
-    const rosterChanged = computed(() => clockTime(lock.rosterUpdatedAt));
+    const rosterChanged = computed(() => clockTime(lock.roster.updatedAt));
     const takeoverLabel = computed(() => (lock.takeoverRequestedBy
       ? lock.takeoverRequestedBy.first_name + ' — granted at ' + clockTime(lock.grantAfter)
       : 'no'));
@@ -140,7 +140,7 @@ export const SettingsTab = {
              the takeover deadline, which rendered a clock time as though it were a hash. -->
         <dt>This tab</dt><dd class="lm-sha">{{ lock.sessionId }}</dd>
         <dt>Takeover pending</dt><dd>{{ takeoverLabel }}</dd>
-        <dt>Registered (polled)</dt><dd>{{ lock.rosterCount ?? '—' }}</dd>
+        <dt>Registered (polled)</dt><dd>{{ lock.roster.count ?? '—' }}</dd>
         <dt>Roster last changed</dt><dd>{{ rosterChanged }}</dd>
       </dl>
 

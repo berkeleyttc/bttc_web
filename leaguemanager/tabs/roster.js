@@ -40,8 +40,8 @@ const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
 import { ApiError } from '../api.js';
-import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui }
-  from '../store.js';
+import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui,
+  rosterIsCurrent, rosterNotice } from '../store.js';
 import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
 import { nameKey, compareNameKeys } from '../draw.js';
 // Both form shapes and the PIN rule live outside this file so `node --test` can reach
@@ -261,6 +261,12 @@ export const RosterTab = {
       if (s) applySession(s);
     }
 
+    /** Someone registered online while this was open. Unsaved work elsewhere is kept. */
+    async function refreshRoster() {
+      const s = await run(() => api.getSession(eventId.value));
+      if (s) applySession(s);
+    }
+
     const addMethod = ref('cash');
 
     async function addToRoster(userId) {
@@ -311,6 +317,7 @@ export const RosterTab = {
       if (body && body.row) {
         Object.assign(row, body.row);
         if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
+        rosterIsCurrent();
       }
     }
 
@@ -320,6 +327,7 @@ export const RosterTab = {
       if (body && body.row) {
         Object.assign(row, body.row);
         if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
+        rosterIsCurrent();
       }
     }
 
@@ -414,7 +422,7 @@ export const RosterTab = {
       capDraft,
       select, startCreate, startEdit, createMember, saveMember,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
-      feeLabel, statusLabel,
+      feeLabel, statusLabel, rosterNotice, refreshRoster,
     };
   },
 
@@ -444,6 +452,12 @@ export const RosterTab = {
     <div class="lm-centre"
          :class="{ 'lm-paid': selectedRosterRow && selectedRosterRow.status === 'confirmed',
                    'lm-unpaid': selectedRosterRow && selectedRosterRow.status === 'pending' }">
+
+      <div v-if="rosterNotice" class="lm-banner">
+        <span class="lm-who">{{ rosterNotice }}</span>
+        <button class="btn btn-secondary" type="button" :disabled="busy"
+                @click="refreshRoster">Refresh</button>
+      </div>
 
       <div v-if="banner" class="lm-banner">
         <span class="lm-who">

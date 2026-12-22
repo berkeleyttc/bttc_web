@@ -816,7 +816,7 @@ const Shell = {
       <div class="lm-statusbar">
         <span v-if="operatorName">{{ operatorName }}</span>
         <span v-if="session.event">{{ session.event.event_date }} · {{ session.event.status }}</span>
-        <span v-if="lock.rosterCount !== null">{{ lock.rosterCount }} registered</span>
+        <span v-if="lock.roster.count !== null">{{ lock.roster.count }} registered</span>
         <span class="lm-sp"></span>
         <span v-if="isReadOnly" class="lm-code">read-only</span>
       </div>

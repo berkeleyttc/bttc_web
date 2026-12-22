@@ -96,9 +96,9 @@ export const GATED_MUTATIONS = Object.freeze([
 export const WIRE_CODES = Object.freeze({
   // --- ticket 12, the five designed endpoints --------------------------------
   RATING_MOVED: { status: 409, remedy:
-    'A player’s rating moved since you built this draw. Re-run the draw, then commit again.' },
+    'A player’s rating moved since you built this draw. Refresh the roster first, then check the draw and commit again.' },
   ROSTER_MISMATCH: { status: 409, remedy:
-    'The roster is not what this draw was built from. Re-run the draw and commit again.' },
+    'The roster is not what this draw was built from. Refresh the roster first, then check the draw and commit again.' },
   SCORES_EXIST: { status: 409, remedy:
     'Scores have already been entered, so the draw cannot be re-run. Clear those groups first.' },
   DRAW_MISSING: { status: 409, remedy:

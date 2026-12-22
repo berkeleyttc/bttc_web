@@ -49,7 +49,7 @@ const { ref, computed, watch, onMounted } = window.Vue;
 import { api } from '../client.js';
 import { ApiError } from '../api.js';
 import {
-  session, drafts, applySession, isReadOnly, drawCommitted, redrawBanner, eventId,
+  session, drafts, applySession, isReadOnly, drawCommitted, redrawBanner, eventId, rosterNotice,
 } from '../store.js';
 import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
 import {
@@ -70,6 +70,7 @@ export const DrawTab = {
     const moves = ref({});                 // userId -> target group ordinal (1-based)
     const banner = ref(null);
     const busy = ref(false);
+    const refreshing = ref(false);
     const customSpec = ref(null);          // the operator's typed solution, or null
     const specText = ref('');              // what the combo currently shows
     const specError = ref(null);
@@ -481,7 +482,7 @@ export const DrawTab = {
     // unlocked BEFORE a score was entered still has a live "Re-commit draw" button, and
     // the first they hear of the refusal is the 409. It cannot fire on a first commit:
     // match rows reference group players, so there are none until a draw exists.
-    const canCommit = computed(() => !isReadOnly.value && !busy.value && !publishBusy.value
+    const canCommit = computed(() => !isReadOnly.value && !busy.value && !refreshing.value && !publishBusy.value
       && !frozen.value && !scoresExist.value && !blocking.value.length);
 
     async function commit() {
@@ -521,6 +522,24 @@ export const DrawTab = {
           : { text: String(err), remedy: null, code: null, userIds: [] };
       } finally {
         busy.value = false;
+      }
+    }
+
+    /** The two refusals that only a newer roster can fix: the draw is built from it. */
+    const STALE_ROSTER = ['ROSTER_MISMATCH', 'RATING_MOVED'];
+    const bannerNeedsRefresh = computed(() => !!banner.value
+      && STALE_ROSTER.includes(banner.value.code));
+
+    /** The hand-moves and the typed solution stay; the draw recomputes around them. */
+    async function refreshRoster() {
+      refreshing.value = true;
+      banner.value = null;
+      try {
+        applySession(await api.getSession(eventId.value));
+      } catch (err) {
+        banner.value = { text: err.detail || String(err), remedy: err.remedy || null, code: err.code || null };
+      } finally {
+        refreshing.value = false;
       }
     }
 
@@ -679,7 +698,8 @@ export const DrawTab = {
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
-      publishRow, notice, publishBrackets,
+      publishRow, notice, publishBrackets, rosterNotice, bannerNeedsRefresh,
+      refreshRoster, refreshing,
     };
   },
 
@@ -858,12 +878,21 @@ export const DrawTab = {
     </div>
 
     <div class="card" style="padding:0;overflow:auto">
+      <!-- One Refresh at a time: the refusal below carries its own. -->
+      <div v-if="rosterNotice && !bannerNeedsRefresh" class="lm-banner" style="margin:16px">
+        <span class="lm-who">{{ rosterNotice }}</span>
+        <button class="btn btn-secondary" type="button" :disabled="refreshing"
+                @click="refreshRoster">Refresh</button>
+      </div>
+
       <div v-if="banner" class="lm-banner" style="margin:16px">
         <span class="lm-who">
           {{ banner.text }}
           <span v-if="banner.remedy"><br />{{ banner.remedy }}</span>
         </span>
         <span v-if="banner.code" class="lm-code">{{ banner.code }}</span>
+        <button v-if="bannerNeedsRefresh" class="btn btn-secondary" type="button" :disabled="refreshing"
+                @click="refreshRoster">Refresh</button>
       </div>
 
       <div v-if="unassigned.length" class="lm-unassigned">
