@@ -23,7 +23,7 @@ import {
   DISTRIBUTIONS, MAX_SOLUTIONS_LISTED, QUICK_SOLUTIONS, compareNameKeys, drawRoster,
   enumerateSolutions, hasQuickSolutionOption, nameKey, parseSpec, quickTablesUsed,
   sliceInto, draw, validateSpec,
-  promoteAllGroups, adjustLowestRankings, assignSeeds,
+  promoteAllGroups, adjustLowestRankings, assignSeeds, resortGroup,
   REJECT_PROMOTION_MAX_GAP, MAX_PROMOTION_CANDIDATES,
 } from '../draw.js';
 
@@ -504,5 +504,27 @@ describe('assignSeeds — DrawListCode.cs:342-372', () => {
   it('produces exactly 1..n, which is what POST /rr/draw validates', () => {
     const seeds = assignSeeds(partition.actual[0]).map((s) => s.seed);
     assert.deepEqual(seeds, partition.actual[0].map((_, i) => i + 1));
+  });
+});
+
+describe('resortGroup — the one order, after a hand-move too', () => {
+  // The Draw List had its own copy, comparing `lastName + firstName` as one string with no
+  // id behind it, and what it produced was committed as the seeds.
+  const p = (userId, lastName, firstName, rating = 1500) => ({ userId, lastName, firstName, rating });
+  const order = (...players) => resortGroup(players.map((x) => x.userId),
+    Object.fromEntries(players.map((x) => [x.userId, x])));
+
+  it('puts a last name before a longer one it begins', () => {
+    // Joined, "vanzed" sorts after "vanceamy". Field by field, Van comes before Vance.
+    assert.deepEqual(order(p(1, 'Vance', 'Amy'), p(2, 'Van', 'Zed')), [2, 1]);
+  });
+
+  it('settles two identical names by id, whatever order they arrive in', () => {
+    assert.deepEqual(order(p(9, 'Lee', 'Sam'), p(4, 'Lee', 'Sam')), [4, 9]);
+    assert.deepEqual(order(p(4, 'Lee', 'Sam'), p(9, 'Lee', 'Sam')), [4, 9]);
+  });
+
+  it('still puts rating first', () => {
+    assert.deepEqual(order(p(1, 'Ames', 'A', 1400), p(2, 'Zed', 'Z', 1600)), [2, 1]);
   });
 });

@@ -60,7 +60,7 @@ import {
 import {
   drawRoster, draw, enumerateSolutions, hasQuickSolutionOption, validateSpec,
   QUICK_SOLUTIONS, MAX_SOLUTIONS_LISTED, NUM_TABLES,
-  promoteAllGroups, assignSeeds, REJECT_PROMOTION_MAX_GAP,
+  promoteAllGroups, assignSeeds, resortGroup, REJECT_PROMOTION_MAX_GAP,
 } from '../draw.js';
 
 export const DrawTab = {
@@ -332,16 +332,7 @@ export const DrawTab = {
         out[t].push(id);
       }
       // Seeds recompute after every move (ticket 15 Q3), so the order has to be right.
-      const byId = Object.fromEntries(players.value.map((p) => [p.userId, p]));
-      for (const g of out) {
-        g.sort((x, y) => {
-          const p = byId[x];
-          const q = byId[y];
-          if (p.rating !== q.rating) return q.rating - p.rating;
-          return (p.lastName + p.firstName).toLowerCase()
-            < (q.lastName + q.firstName).toLowerCase() ? -1 : 1;
-        });
-      }
+      for (const g of out) resortGroup(g, byId.value);
       return out;
     });
 

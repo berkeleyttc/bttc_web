@@ -442,7 +442,7 @@ export const MAX_PROMOTION_CANDIDATES = 3;
  * 07's zero declared divergences true. Everything `ReSortPlayersInDraw` once did for
  * "delayed status" players has been short-circuited (see `appendix-b-dead-code.md`).
  */
-function resortGroup(ids, byId) {
+export function resortGroup(ids, byId) {
   ids.sort((x, y) => {
     const p = byId[x];
     const q = byId[y];
