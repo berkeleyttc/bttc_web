@@ -100,6 +100,22 @@ export function playOrderLines(players) {
   }));
 }
 
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * docs/10 2.1 -- `CompactDateString(1)`, "Friday, Jul 31, 2026", from the event's date.
+ *
+ * Built from the parts: `new Date('2026-07-31')` is midnight UTC, a day early at the club.
+ */
+export function compactDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  if (!m) return '';
+  const [y, mo, d] = m.slice(1).map(Number);
+  const day = DAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
+  return `${day}, ${MONTHS[mo - 1]} ${d}, ${y}`;
+}
+
 /** docs/10 2.1 -- a single leading space when the rating is under 1000. */
 export function padRating(rating) {
   return (rating < 1000 ? ' ' : '') + rating;
@@ -225,6 +241,11 @@ export function floorMapColumns(groupTables, numClubTables = TABLES_AVAILABLE,
       long: (labels[idx] || OPEN_TABLE_LABEL).length > 4,
     })),
   }));
+}
+
+/** Physical tables in use. Counted off the allocation, so a shared one counts once. */
+export function tablesUsed(groupTables, numClubTables = TABLES_AVAILABLE) {
+  return new Set(assignTableLabels(groupTables, numClubTables).myTables.flat()).size;
 }
 
 /**

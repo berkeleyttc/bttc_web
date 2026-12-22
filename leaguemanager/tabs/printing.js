@@ -39,7 +39,7 @@ const { computed, ref } = window.Vue;
 import { session, drawCommitted, redrawBanner, ui } from '../store.js';
 import {
   staircaseCells, playOrderLines, padRating, tableText, captionFor,
-  miniMapForGroup, floorMapColumns, floorMapHeader,
+  miniMapForGroup, floorMapColumns, floorMapHeader, compactDate, tablesUsed,
 } from '../print.js';
 
 /** `print.js` speaks `{first, last, rating}`; the session speaks the wire shape. */
@@ -57,7 +57,7 @@ export const PrintingTab = {
     const clubTables = computed(() => (session.settings
       ? session.settings.table_count : 20));
 
-    const dateStr = computed(() => (session.event ? session.event.event_date : ''));
+    const dateStr = computed(() => compactDate(session.event && session.event.event_date));
 
     const included = (key) => selected.value === null || selected.value.includes(key);
 
@@ -102,9 +102,10 @@ export const PrintingTab = {
       dateStr: dateStr.value,
       groups: session.groups.length,
       players: session.groups.reduce((n, g) => n + g.players.length, 0),
-      tablesUsed: groupTables.value.reduce((n, t) => n + Math.ceil(t), 0),
+      tablesUsed: tablesUsed(groupTables.value, clubTables.value),
       clubTables: clubTables.value,
-      solution: null,
+      // Draws from before the server stored a spec keep the four-line header.
+      solution: (session.settings && session.settings.spec) || null,
     }).join('\n'));
 
     const mapColumns = computed(() => floorMapColumns(groupTables.value, clubTables.value));

@@ -23,7 +23,7 @@ import { PRINT_FRONT_RUN_TOP_TO_BOTTOM, WEB_MAPPING_983 } from '../play-order.js
 import {
   captionFor, firstNameLastInitial, floorMapColumns, floorMapHeader, fullNameTrunc,
   miniMapForGroup, miniMapRuns, padRating, playOrderLines, printedColumns,
-  staircaseCells, staircasePairCount, tableText,
+  staircaseCells, staircasePairCount, tableText, compactDate, tablesUsed,
 } from '../print.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -296,5 +296,40 @@ describe('names', () => {
     // A two-word given name keeps both words -- the split is on the LAST name only.
     assert.equal(firstNameLastInitial({ first: 'Given Bb', last: 'Surname B' }),
       'Given Bb S');
+  });
+});
+
+describe('the date on the paper — docs/10 2.1', () => {
+  it('is CompactDateString(1), from the event’s own date', () => {
+    assert.equal(compactDate('2026-07-31'), 'Friday, Jul 31, 2026');
+    assert.equal(compactDate('2026-08-07'), 'Friday, Aug 7, 2026');
+    assert.equal(compactDate('2026-01-01T00:00:00'), 'Thursday, Jan 1, 2026');
+  });
+
+  it('does not slip a day west of Greenwich', () => {
+    // `new Date('2026-07-31')` is midnight UTC, which is Thursday evening at the club.
+    const was = process.env.TZ;
+    try {
+      for (const tz of ['America/Los_Angeles', 'UTC', 'Pacific/Auckland']) {
+        process.env.TZ = tz;
+        assert.equal(compactDate('2026-07-31'), 'Friday, Jul 31, 2026', tz);
+      }
+    } finally {
+      if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+    }
+  });
+
+  it('is blank with no event, and never prints "undefined"', () => {
+    assert.equal(compactDate(''), '');
+    assert.equal(compactDate(null), '');
+  });
+});
+
+describe('the tables used — docs/04, the map header', () => {
+  it('counts a shared table once', () => {
+    assert.equal(tablesUsed([1.5, 1.5]), 3, 'rounding each group up said 4');
+    assert.equal(tablesUsed(WHOLE), 20);
+    assert.equal(tablesUsed(SHARED), 18, 'the worked example leaves two open');
+    assert.equal(tablesUsed([]), 0);
   });
 });
