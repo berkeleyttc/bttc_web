@@ -28,7 +28,7 @@ import {
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
   shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
-  mergeLanded,
+  mergeLanded, unsentProblem,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -314,5 +314,28 @@ describe('a landed save updates the loaded evening', () => {
     const { payload } = cellsToSend({ '1_2': { a: '3', b: '1' } }, groups[0].players);
     const [row] = mergeLanded([], groups[0].players, payload, undefined);
     assert.equal(row.delta_a, null);
+  });
+});
+
+describe('a re-draw waits for unsent scores', () => {
+  const saved = { 3: {}, 5: {}, 10: {} };
+  const cell = { '1_2': { a: '3', b: '' } };
+
+  it('one unsent cell blocks and names the group', () => {
+    // Drafts are keyed by group and seed, so after a re-draw they would show, and be
+    // auto-sent, against whoever holds those seeds now. The server cannot refuse: it
+    // only knows the scores it was sent.
+    assert.equal(unsentProblem({ ...saved, 3: cell }, saved),
+      'Group 3 has scores that were not submitted. Submit or clear them first.');
+  });
+
+  it('names every group, in order', () => {
+    assert.match(unsentProblem({ 10: cell, 5: cell, 3: {} }, saved), /^Groups 5 and 10 have /);
+    assert.match(unsentProblem({ 3: cell, 5: cell, 10: cell }, saved), /^Groups 3, 5 and 10 have /);
+  });
+
+  it('clearing it unblocks, and a first commit is never blocked', () => {
+    assert.equal(unsentProblem({ ...saved, 3: {} }, saved), null);
+    assert.equal(unsentProblem({}, {}), null);
   });
 });

@@ -52,6 +52,7 @@ import {
   session, drafts, applySession, isReadOnly, drawCommitted, redrawBanner, eventId, rosterNotice,
 } from '../store.js';
 import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
+import { unsentProblem } from '../score-entry.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, errorOf, isTakenDown,
   clearsBracketsStale, bracketsNotice,
@@ -154,6 +155,9 @@ export const DrawTab = {
 
     /** Any score at all arms the server's `SCORES_EXIST` refusal. */
     const scoresExist = computed(() => session.matches.length > 0);
+
+    /** Typed but unsent scores block it too, and only this tab knows about those. */
+    const unsentScores = computed(() => unsentProblem(drafts.scores, drafts.savedScores));
 
     // ------------------------------------------------------------ solutions
 
@@ -483,7 +487,7 @@ export const DrawTab = {
     // the first they hear of the refusal is the 409. It cannot fire on a first commit:
     // match rows reference group players, so there are none until a draw exists.
     const canCommit = computed(() => !isReadOnly.value && !busy.value && !refreshing.value && !publishBusy.value
-      && !frozen.value && !scoresExist.value && !blocking.value.length);
+      && !frozen.value && !scoresExist.value && !unsentScores.value && !blocking.value.length);
 
     async function commit() {
       busy.value = true;
@@ -563,7 +567,7 @@ export const DrawTab = {
      * the roster having changed under it is usually the very reason for the re-draw.
      */
     function redraw() {
-      if (isReadOnly.value || scoresExist.value) return;
+      if (isReadOnly.value || scoresExist.value || unsentScores.value) return;
       const st = session.settings || {};
       if (st.table_count) tableCount.value = st.table_count;
       if (st.promotion_gap != null) promotionGap.value = st.promotion_gap;
@@ -694,7 +698,7 @@ export const DrawTab = {
       tableCount, promotionGap, solutionIndex, solutions, curated, summary,
       rows, unassigned, moveOptions, onMove, problems, blocking, canCommit,
       commit, discard, players,
-      frozen, scoresExist, redraw, unlocked,
+      frozen, scoresExist, unsentScores, redraw, unlocked,
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
@@ -768,7 +772,7 @@ export const DrawTab = {
         <!-- Frozen: the one control is the way back out. -->
         <template v-if="frozen">
           <button class="btn btn-primary btn-block" style="margin-top:12px" type="button"
-                  :disabled="isReadOnly || scoresExist" @click="redraw">
+                  :disabled="isReadOnly || scoresExist || !!unsentScores" @click="redraw">
             Re-draw
           </button>
           <!-- The server's own refusal, said before it is provoked. It does not replace
@@ -778,6 +782,7 @@ export const DrawTab = {
             Scores have already been entered, so the draw cannot be re-run. Clear those
             groups on the Scores tab first.
           </p>
+          <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <span class="tag tag-accent"
                 style="margin-top:12px;display:inline-block">Draw committed</span>
         </template>
@@ -791,6 +796,7 @@ export const DrawTab = {
             Scores have already been entered, so the draw cannot be re-run. Clear those
             groups on the Scores tab first.
           </p>
+          <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <p v-for="p in blocking" :key="p" class="lm-reason">{{ p }}</p>
           <p v-for="p in problems" :key="'w' + p" class="lm-saved"
              v-show="!blocking.includes(p)">{{ p }}</p>

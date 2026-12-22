@@ -260,3 +260,16 @@ export function mergeLanded(matches, players, payload, deltas) {
   });
   return matches.filter((m) => !(ids.has(m.user_a) && ids.has(m.user_b))).concat(rows);
 }
+
+/**
+ * Why the draw cannot be re-run, or `null`. Drafts are keyed by group and seed, so after a
+ * re-draw they would attach to different players; the server refuses only for scores it
+ * was sent, so this half of the rule is the client's.
+ */
+export function unsentProblem(draft, saved) {
+  const g = unsentGroups(draft, saved);
+  if (!g.length) return null;
+  const named = g.length === 1 ? 'Group ' + g[0] + ' has'
+    : 'Groups ' + g.slice(0, -1).join(', ') + ' and ' + g[g.length - 1] + ' have';
+  return named + ' scores that were not submitted. Submit or clear them first.';
+}
