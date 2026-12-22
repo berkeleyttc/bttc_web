@@ -47,7 +47,7 @@ import { nameKey, compareNameKeys } from '../draw.js';
 // Both form shapes and the PIN rule live outside this file so `node --test` can reach
 // them -- this module imports `window.Vue` and cannot be loaded there. See member-form.js.
 import {
-  AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged,
+  AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
 } from '../member-form.js';
 
 const PAYMENT_METHODS = [
@@ -189,12 +189,13 @@ export const RosterTab = {
     }
 
     async function createMember() {
+      const rating = form.latest_rating.trim() === '' ? null : Number(form.latest_rating);
       const body = await run(() => api.createMember({
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         phone_number: form.phone_number.replace(/\D/g, ''),
         email: form.email.trim() || null,
-        latest_rating: form.latest_rating === '' ? null : Number(form.latest_rating),
+        latest_rating: rating,
         age_status: form.age_status,
       }));
       if (!body) return;
@@ -209,7 +210,7 @@ export const RosterTab = {
         phone_number: form.phone_number.replace(/\D/g, ''),
         email: form.email.trim() || 'NA',
         bttc_id: '',
-        latest_rating: form.latest_rating === '' ? null : Number(form.latest_rating),
+        latest_rating: rating,
         age_status: form.age_status,
         role: 'player',
         is_active: true,
@@ -223,6 +224,8 @@ export const RosterTab = {
      * costs a banner rather than a lockout.
      */
     const pinHint = computed(() => pinProblem(form.token));
+
+    const ratingHint = computed(() => ratingProblem(form.latest_rating));
 
     const unchanged = computed(() => (mode.value === 'edit'
       ? leftUnchanged(form, selectedMember.value) : {}));
@@ -410,7 +413,7 @@ export const RosterTab = {
       query, found, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
-      mode, form, duplicates, pinHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
+      mode, form, duplicates, pinHint, ratingHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
       capDraft,
       select, startCreate, startEdit, createMember, saveMember, undelete,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
@@ -564,6 +567,7 @@ export const RosterTab = {
             <input class="input" v-model="form.phone_number" inputmode="tel" /></div>
           <div class="field"><label>Rating</label>
             <input class="input" v-model="form.latest_rating" inputmode="numeric" />
+            <p v-if="ratingHint" class="text-muted">{{ ratingHint }}</p>
             <p v-if="unchanged.rating" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         </div>
         <div class="field"><label>Email</label>
@@ -602,11 +606,11 @@ export const RosterTab = {
         </div>
 
         <div class="lm-row2" style="margin-top:12px">
-          <!-- Save is blocked while the PIN is unusable. The duplicate warning above
+          <!-- Save is blocked while the PIN or the rating is unusable. The duplicate warning above
                never blocks anything (ticket 21 Q7) and this does, because a bad name is
                a judgement call and a bad PIN is a lockout with no error to read. -->
           <button class="btn btn-primary" type="button"
-                  :disabled="isReadOnly || busy || !!pinHint"
+                  :disabled="isReadOnly || busy || !!pinHint || !!ratingHint"
                   @click="mode === 'create' ? createMember() : saveMember()">
             {{ mode === 'create' ? 'Create member' : 'Save' }}
           </button>

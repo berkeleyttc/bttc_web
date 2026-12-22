@@ -41,7 +41,7 @@ export const session = reactive({
   event: null,          // {id, event_type, event_date, status, max_capacity}
   settings: null,       // {table_count, group_table_counts, promotion_gap}
   roster: [],           // newest-first; money columns merged flat into each row
-  waitlist: [],         // oldest-first; a NARROWER shape -- position, no money at all
+  waitlist: [],         // the public page's order, #1 first; a NARROWER shape -- position, no money at all
   groups: [],           // 1-based ordinal, table_count may be a half
   matches: [],          // always lower user_id first, CHECK-enforced server-side
   standings: {},        // keyed by group ordinal -- STRING keys, they came through JSON

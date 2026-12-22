@@ -109,6 +109,14 @@ export function pinProblem(raw) {
   return null;
 }
 
+/** What is wrong with the rating as typed, or `null`. The server refuses these with a 422. */
+export function ratingProblem(raw) {
+  const typed = String(raw ?? '').trim();
+  if (typed === '') return null;                   // unrated, or unchanged on an edit
+  if (!/^\d+$/.test(typed)) return 'A rating is a whole number.';
+  return Number(typed) < 100 ? 'Ratings start at 100.' : null;
+}
+
 /**
  * The edit form, as what to send and what to show once it lands.
  *

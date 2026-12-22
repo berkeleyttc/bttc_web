@@ -24,7 +24,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged,
+  UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
 } from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
@@ -158,5 +158,24 @@ describe('blank means unchanged, and the screen agrees', () => {
     assert.deepEqual(leftUnchanged(editFormFor(row), row), { email: false, rating: false });
     const none = { ...row, email: 'NA', latest_rating: null };
     assert.deepEqual(leftUnchanged(editFormFor(none), none), { email: false, rating: false });
+  });
+});
+
+describe('the rating the desk may type', () => {
+  it('starts at 100, which is where the server refuses below', () => {
+    assert.match(ratingProblem('99'), /start at 100/);
+    assert.match(ratingProblem(0), /start at 100/, 'a stored 0 fills the edit form as a number');
+    assert.equal(ratingProblem('100'), null);
+    assert.equal(ratingProblem(1740), null);
+  });
+
+  it('is blank for an unrated player', () => {
+    assert.equal(ratingProblem(''), null);
+    assert.equal(ratingProblem('  '), null);
+  });
+
+  it('is a whole number', () => {
+    assert.match(ratingProblem('17x0'), /whole number/);
+    assert.match(ratingProblem('1740.5'), /whole number/);
   });
 });
