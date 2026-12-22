@@ -1,11 +1,8 @@
 /**
  * The Printing tab -- mostly wiring, not authoring.
  *
- * `print.css` (523 lines) and `print.js` (18 exports) landed in session 3 with `#lm-app`
- * scoping and `--lm-sheet-*` prefixes already applied, `@page { size: letter; margin: 0 }`
- * and `print-color-adjust: exact` already in place, and 300 assertions behind them.
- * `print-preview.html:124-217` is the markup blueprint; this file renders the same
- * class contract from real data instead of the three synthetic groups the harness uses.
+ * `print.css` holds the geometry and `print.js` works out what goes on the page. This file
+ * renders their class contract from tonight's session.
  *
  * **The tab prints two artifacts and no others** (ticket 18): the score sheet and the
  * floor map. Artifacts 3 (alphabetised roster list), 4 (unpaid + waitlist), 5 (payments
@@ -138,7 +135,7 @@ export const PrintingTab = {
 
   template: `
   <div>
-    <!-- Screen chrome. 'print.css:520' hides .lm-screen-only inside @media print. -->
+    <!-- Screen chrome. print.css hides .lm-screen-only inside @media print. -->
     <div class="lm-screen-only">
       <div class="card" style="margin-bottom:24px">
         <div class="card-kicker">Choose what to print</div>
@@ -170,9 +167,9 @@ export const PrintingTab = {
       </div>
     </div>
 
-    <!-- The print region. Hidden on screen by 'print.css:127-130' and revealed by
+    <!-- The print region. Hidden on screen by print.css and revealed by
          @media print; the preview toggle opts in through the same
-         '.lm-print-preview' class the harness page uses, which is why css.test.js
+         '.lm-print-preview' class on the app root, which is why css.test.js
          requires every preview rule to be reset at its own specificity inside
          @media print. -->
     <div class="lm-print" id="lm-print-region">
@@ -224,7 +221,7 @@ export const PrintingTab = {
         </div>
 
         <!-- The mini map. Its black and grey fills are the ONLY thing telling a player
-             which tables are theirs, which is why print.css:389 declares
+             which tables are theirs, which is why print.css declares
              print-color-adjust: exact on .lm-t and .lm-desk -- Chrome drops background
              colours in print by default, a failure the image-based C# never had. -->
         <div class="lm-minimap">

@@ -18,8 +18,8 @@
  *
  * `body` and `:root` both map to `#lm-app`, which is correct rather than approximate --
  * the app root is the box those rules were describing. `#lm-app` is fixed by landed
- * code: `print.css:62` defines its tokens there and `print-preview.html:51` already
- * mounts `<div id="lm-app">`. It is also the **one** top-level selector `css.test.js`
+ * code: `print.css` defines its tokens there and `index.html` mounts
+ * `<div id="lm-app">`. It is also the **one** top-level selector `css.test.js`
  * permits.
  *
  * **2. The Google Fonts `@import` at `styles.css:2` becomes a `<link>` in

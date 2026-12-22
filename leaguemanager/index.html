@@ -46,8 +46,8 @@
   </div>
 
   <!--
-    THE ROOT ID IS FIXED BY LANDED CODE. `print.css:62` defines the printed surface's
-    tokens on `#lm-app` and `print-preview.html:51` already mounts a div with this id.
+    THE ROOT ID IS FIXED BY LANDED CODE. `print.css` defines the printed surface's
+    tokens on `#lm-app`.
     Pick a different one and the printed sheet silently loses every token -- the paper
     still renders, at the wrong size, with no rules. `admin/` mounts `#vue-admin-app`;
     that is not this app's.

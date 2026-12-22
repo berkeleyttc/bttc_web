@@ -172,7 +172,7 @@ completeness edge with no click (the decision itself is `score-entry.test.js`'s;
 keystroke reaching it is not), that the four `sessionStorage` keys are the only ones
 written, and that the printed surface still lands **one page per artifact at MediaBox
 612 × 792 pt**. That last one caught a real defect: the app wraps the print region in a
-shell `print-preview.html` never had, and the tab strip pushed every sheet a fraction
+shell the old preview page never had, and the tab strip pushed every sheet a fraction
 past 11in — five pages for three artifacts, the same shape as the failure `css.test.js`
 assertion 10 exists to prevent. The fix is the `@media print` block at the foot of
 `app.css`.

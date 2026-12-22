@@ -867,8 +867,8 @@
  * assertion was written against, where the preview harness's 1.5rem of padding
  * survived onto paper and Chrome printed six pages for four artifacts.
  *
- * The cause is new, because the app is new. `print-preview.html` is a bare page: the
- * print region and nothing else. The real app wraps that region in a shell — the tab
+ * The preview harness was a bare page: the print region and nothing else. The app wraps
+ * that region in a shell — the tab
  * strip, the app-level banners, the status bar — and `print.css` never had a shell to
  * hide. Those elements are children of `#lm-app`, so they occupy flow above the print
  * region and push each sheet a fraction past 11in.
