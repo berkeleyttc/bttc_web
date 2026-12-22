@@ -233,7 +233,7 @@ export const PrintingTab = {
           <div class="lm-minimap-run" v-for="run in s.map" :key="run.name" :data-run="run.name">
             <div v-for="t in run.tables" :key="t.index"
                  class="lm-t" :class="{ 'lm-mine': t.mine, 'lm-shared': t.shared }"
-                 :title="'table ' + (t.index + 1)"></div>
+                 :title="'table ' + (t.index + 1)">{{ t.label }}</div>
           </div>
         </div>
       </div>

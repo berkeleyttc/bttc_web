@@ -273,6 +273,9 @@ describe('the thumbnail — the printed page rotated 90 degrees clockwise', () =
     const flat = miniMapForGroup(0, SHARED).flatMap((r) => r.tables);
     assert.equal(flat.filter((t) => t.label === 'open').length, 2);
     assert.ok(flat.filter((t) => t.label !== 'open').every((t) => t.label === ''));
+    // And the sheet has to print it. The label was worked out and the box left empty.
+    const tab = readFileSync(here('../tabs/printing.js'), 'utf8');
+    assert.match(tab, /class="lm-t"[^>]*>\{\{ t\.label \}\}<\/div>/);
   });
 
   it('marks a shared table grey and an owned one black', () => {

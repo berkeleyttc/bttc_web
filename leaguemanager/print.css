@@ -357,6 +357,14 @@
 	width: 0.155in;
 	height: 0.30in;
 	border: 1.2px solid var(--lm-sheet-ink);
+	/* The one label here is "open". It runs down the box because the thumbnail is the
+	   floor map turned a quarter clockwise, and across it would not fit. */
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	writing-mode: vertical-rl;
+	font-size: 6pt;
+	line-height: 1;
 }
 
 #lm-app .lm-minimap .lm-t.lm-mine {
