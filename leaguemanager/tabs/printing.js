@@ -38,13 +38,17 @@ const { computed, ref } = window.Vue;
 
 import { session, drawCommitted, redrawBanner, ui } from '../store.js';
 import {
-  staircaseCells, playOrderLines, padRating, tableText, captionFor,
+  staircaseCells, playOrderLines, tableText, captionFor, rosterLine, owesAtDesk, SHEET_FOOTER,
   miniMapForGroup, floorMapColumns, floorMapHeader, compactDate, tablesUsed,
 } from '../print.js';
 
-/** `print.js` speaks `{first, last, rating}`; the session speaks the wire shape. */
-const toPrintPlayer = (p) => ({
+/**
+ * `print.js` speaks `{first, last, rating}`; the session speaks the wire shape. `row` is the
+ * player's roster row, which is where the two flags live.
+ */
+const toPrintPlayer = (p, row) => ({
   first: p.first_name, last: p.last_name, rating: p.rating_at_draw,
+  isNew: !!(row && row.is_new), owes: owesAtDesk(row),
 });
 
 export const PrintingTab = {
@@ -77,18 +81,21 @@ export const PrintingTab = {
     const selectAll = () => { selected.value = null; };
     const selectNone = () => { selected.value = []; };
 
+    const rosterById = computed(() => new Map(session.roster.map((r) => [r.user_id, r])));
+
     /** Everything one printed sheet needs, computed once per render rather than ~6×. */
     const sheets = computed(() => session.groups
       .filter((g) => included('g' + g.ordinal))
       .map((g) => {
         const players = g.players.slice()
           .sort((a, b) => a.seed - b.seed)
-          .map(toPrintPlayer);
+          .map((p) => toPrintPlayer(p, rosterById.value.get(p.user_id)));
         const idx = g.ordinal - 1;
         const tables = groupTables.value[idx];
         return {
           ordinal: g.ordinal,
           players,
+          lines: players.map((p, i) => rosterLine(p, i + 1)),
           tables,
           tableText: tableText(tables),
           rows: staircaseCells(players.length),
@@ -122,7 +129,7 @@ export const PrintingTab = {
 
 
     return {
-      session, sheets, mapHeader, mapColumns, dateStr, padRating,
+      session, sheets, mapHeader, mapColumns, dateStr, SHEET_FOOTER,
       selected, included, toggle, selectAll, selectNone,
       canPrint, printReason, ui,
       print: () => window.print(),
@@ -191,14 +198,11 @@ export const PrintingTab = {
           </div>
 
           <div class="lm-sheet-roster">
-            <div v-for="(p, i) in s.players" :key="i">
-              {{ i + 1 }}.  ({{ padRating(p.rating) }})  {{ p.first }} {{ p.last }}
-            </div>
+            <div v-for="(line, i) in s.lines" :key="i">{{ line }}</div>
           </div>
 
           <div class="lm-sheet-footer">
-            <div>  »    If you are the last pair(s) of players at the end,</div>
-            <div>  »    please fold up your table when done.</div>
+            <div v-for="line in SHEET_FOOTER" :key="line">{{ line }}</div>
           </div>
         </div>
 

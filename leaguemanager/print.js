@@ -121,6 +121,33 @@ export function padRating(rating) {
   return (rating < 1000 ? ' ' : '') + rating;
 }
 
+/**
+ * Must this player see the front desk?  `Player.cs:1537`: unrated, or not paid -- the same
+ * `pending` the Unpaid section goes by (ticket 22). It is the only thing on paper that
+ * chases a payment. `row` is the roster row; someone seated but no longer on the roster has
+ * none, and owes nothing.
+ */
+export function owesAtDesk(row) {
+  return !!row && (!row.draw_rating || row.status === 'pending');
+}
+
+/**
+ * docs/10 2.1 -- one roster line, with `GeneratePrintName()`'s flags (`Player.cs:1211-1233`).
+ *
+ * Built here and not in the template, which collapses the runs of spaces.
+ */
+export function rosterLine({ first, last, rating, isNew, owes }, ordinal) {
+  let name = `${first} ${last}`;
+  if (isNew) name += '  <<< [new. Welcome!]';
+  if (owes) name += `${isNew ? '' : ' -- '}[Pay/Check in at front desk]`;
+  return `${ordinal}.  (${padRating(rating)})  ${name}`;
+}
+
+export const SHEET_FOOTER = Object.freeze([
+  '  »    If you are the last pair(s) of players at the end,',
+  '  »    please fold up your table when done.',
+]);
+
 /** docs/10 2.1 -- "1 Table", "2 Tables", "2 Tables + 1 shared table". */
 export function tableText(n) {
   const whole = Math.trunc(n);

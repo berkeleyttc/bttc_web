@@ -24,6 +24,7 @@ import {
   captionFor, firstNameLastInitial, floorMapColumns, floorMapHeader, fullNameTrunc,
   miniMapForGroup, miniMapRuns, padRating, playOrderLines, printedColumns,
   staircaseCells, staircasePairCount, tableText, compactDate, tablesUsed,
+  rosterLine, owesAtDesk, SHEET_FOOTER,
 } from '../print.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -331,5 +332,44 @@ describe('the tables used — docs/04, the map header', () => {
     assert.equal(tablesUsed(WHOLE), 20);
     assert.equal(tablesUsed(SHARED), 18, 'the worked example leaves two open');
     assert.equal(tablesUsed([]), 0);
+  });
+});
+
+describe('the roster lines — docs/10 2.1, spaces included', () => {
+  // The exact strings, because a template cannot be trusted with them: Vue collapses a run
+  // of spaces before `white-space: pre` can keep it.
+  const player = (over) => ({ first: 'Given A', last: 'Surname A', rating: 853, ...over });
+
+  it('is "{ordinal}.  ({padding}{rating})  {name}"', () => {
+    assert.equal(rosterLine(player(), 1), '1.  ( 853)  Given A Surname A');
+    assert.equal(rosterLine(player({ rating: 1204 }), 7), '7.  (1204)  Given A Surname A');
+  });
+
+  it('adds the two flags in GeneratePrintName’s order, and only one " -- "', () => {
+    const name = '1.  ( 853)  Given A Surname A';
+    const cases = [
+      [false, false, name],
+      [false, true, name + ' -- [Pay/Check in at front desk]'],
+      [true, false, name + '  <<< [new. Welcome!]'],
+      [true, true, name + '  <<< [new. Welcome!][Pay/Check in at front desk]'],
+    ];
+    for (const [isNew, owes, want] of cases) {
+      assert.equal(rosterLine(player({ isNew, owes }), 1), want);
+    }
+  });
+
+  it('sends to the desk whoever has not paid or has no rating', () => {
+    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: 1500 }), false);
+    assert.equal(owesAtDesk({ status: 'pending', draw_rating: 1500 }), true);
+    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: 0 }), true);
+    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: null }), true);
+    assert.equal(owesAtDesk(undefined), false, 'seated, but no longer on the roster');
+  });
+
+  it('keeps the footer’s spacing', () => {
+    assert.deepEqual([...SHEET_FOOTER], [
+      '  »    If you are the last pair(s) of players at the end,',
+      '  »    please fold up your table when done.',
+    ]);
   });
 });
