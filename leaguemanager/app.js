@@ -155,19 +155,14 @@ const Shell = {
     }
 
     /**
-     * Every call in the app funnels through this. A 401 `TOKEN_INVALID` raises the
-     * overlay and **returns**, leaving the caller's state untouched -- the banner
-     * waits behind it, the draft is untouched (ticket 19 Q10).
+     * For the shell's own calls: an expired login is `null` here rather than a throw,
+     * because `client.js` has already raised the overlay and there is nothing to add.
      */
     async function guard(fn) {
       try {
         return await fn();
       } catch (err) {
-        if (isAuthExpired(err)) {
-          ui.reauth = true;
-          ui.gateError = '';
-          return null;
-        }
+        if (isAuthExpired(err)) return null;
         throw err;
       }
     }
@@ -231,8 +226,7 @@ const Shell = {
         body = await api.getLock(eventId.value);
         if (!(await settleLock(body))) return;
       } catch (err) {
-        if (isAuthExpired(err)) ui.reauth = true;
-        // Any other failure is left silent on purpose: a dropped poll on gym wifi is
+        // Left silent on purpose (an expired login has already raised the overlay): a dropped poll on gym wifi is
         // not news, and another is already scheduled. Ticket 19 Q10's "no silent
         // retry" is about MUTATIONS -- this is a read that repeats by construction.
         return;

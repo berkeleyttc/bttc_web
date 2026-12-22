@@ -47,14 +47,14 @@
 const { ref, computed, watch, onMounted } = window.Vue;
 
 import { api } from '../client.js';
-import { ApiError } from '../api.js';
+import { errorOf } from '../api.js';
 import {
   session, drafts, applySession, isReadOnly, drawCommitted, redrawBanner, eventId, rosterNotice,
 } from '../store.js';
 import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
 import { unsentProblem } from '../score-entry.js';
 import {
-  SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, errorOf, isTakenDown,
+  SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, isTakenDown,
   clearsBracketsStale, bracketsNotice,
 } from '../publish.js';
 import {
@@ -511,10 +511,7 @@ export const DrawTab = {
         // Re-freeze. A re-draw is one deliberate unlock, not a mode the tab stays in.
         unlocked.value = false;
       } catch (err) {
-        banner.value = err instanceof ApiError
-          ? { text: err.detail || err.message, remedy: err.remedy, code: err.code,
-              userIds: err.extras.user_ids || [] }
-          : { text: String(err), remedy: null, code: null, userIds: [] };
+        banner.value = errorOf(err);
       } finally {
         busy.value = false;
       }
@@ -532,7 +529,7 @@ export const DrawTab = {
       try {
         applySession(await api.getSession(eventId.value));
       } catch (err) {
-        banner.value = { text: err.detail || String(err), remedy: err.remedy || null, code: err.code || null };
+        banner.value = errorOf(err);
       } finally {
         refreshing.value = false;
       }

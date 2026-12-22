@@ -39,7 +39,7 @@
 const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
-import { ApiError } from '../api.js';
+import { errorOf } from '../api.js';
 import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui,
   rosterIsCurrent, rosterNotice } from '../store.js';
 import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
@@ -179,9 +179,7 @@ export const RosterTab = {
       } catch (err) {
         // No silent retry, ever (ticket 19 Q10): the state is safe, so retrying is a
         // choice. A masked retry loop on a gym network is `#45`'s dead button rebuilt.
-        banner.value = err instanceof ApiError
-          ? { text: err.detail || err.message, remedy: err.remedy, code: err.code }
-          : { text: String(err), remedy: null, code: null };
+        banner.value = errorOf(err);
         return null;
       } finally {
         busy.value = false;

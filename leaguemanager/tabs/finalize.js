@@ -72,10 +72,10 @@
 const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
-import { ApiError } from '../api.js';
+import { errorOf } from '../api.js';
 import { session, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
 import {
-  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf, errorOf,
+  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf,
 } from '../publish.js';
 
 /** `brackets` is absent by design -- see the header. */
@@ -121,12 +121,7 @@ export const FinalizeTab = {
         const s = await api.getSession(eventId.value);
         if (s) applySession(s);
       } catch (err) {
-        resultsBanner.value = {
-          ok: false,
-          text: err instanceof ApiError ? (err.detail || err.message) : String(err),
-          remedy: err instanceof ApiError ? err.remedy : null,
-          code: err instanceof ApiError ? err.code : null,
-        };
+        resultsBanner.value = { ok: false, ...errorOf(err) };
       } finally {
         busy.value = null;
       }

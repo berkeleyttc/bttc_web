@@ -1,7 +1,7 @@
 /**
  * `publish.js` -- the half of publishing that is a decision rather than a request.
  *
- * These four rules were unreachable by `node --test` until `Publish brackets` moved to the
+ * These rules were unreachable by `node --test` until `Publish brackets` moved to the
  * Draw List tab. They lived inside `tabs/finalize.js`, which imports `store.js`, which
  * reaches `window.Vue` -- the line `test/README.md` draws. Two tabs now depend on them
  * agreeing, so they were extracted to a pure module, and extracting them is what made them
@@ -10,10 +10,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ApiError } from '../api.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME,
-  linksFor, tagClass, outcomeOf, errorOf, isTakenDown, clearsBracketsStale, bracketsNotice,
+  linksFor, tagClass, outcomeOf, isTakenDown, clearsBracketsStale, bracketsNotice,
 } from '../publish.js';
 
 describe('outcomeOf -- NO_CHANGES at 200 is a success, not a failure', () => {
@@ -76,32 +75,6 @@ describe('linksFor -- emitted in the SERVED form, so the operator does not eat a
 
   it('returns nothing for a scope it does not know', () => {
     assert.deepEqual(linksFor('nonsense', {}), []);
-  });
-});
-
-describe('errorOf -- a Failed row says what the screen and the runbook both say', () => {
-  it('carries detail, remedy and code off an ApiError', () => {
-    const err = new ApiError({ status: 409, code: 'DRAW_MISSING', detail: 'No draw yet.' });
-    const out = errorOf(err);
-    assert.equal(out.text, 'No draw yet.');
-    assert.equal(out.code, 'DRAW_MISSING');
-    assert.ok(out.remedy, 'DRAW_MISSING has a remedy in the registry');
-  });
-
-  it('surfaces GitHub own words on REF_CONFLICT -- the only place that failure speaks', () => {
-    const err = new ApiError({
-      status: 409, code: 'REF_CONFLICT', detail: 'refused',
-      extras: { github_message: 'required status check is expected' },
-    });
-    assert.equal(errorOf(err).github, 'required status check is expected');
-  });
-
-  it('degrades a non-ApiError throw to its string, with nothing invented around it', () => {
-    const out = errorOf(new TypeError('fetch failed'));
-    assert.match(out.text, /fetch failed/);
-    assert.equal(out.code, null);
-    assert.equal(out.remedy, null);
-    assert.equal(out.github, null);
   });
 });
 

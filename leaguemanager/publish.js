@@ -19,7 +19,7 @@
  * Finalize tracks two scopes and renders a log; the Draw List card tracks one and renders
  * a row.
  */
-import { ApiError, isNoChanges } from './api.js';
+import { isNoChanges } from './api.js';
 
 /**
  * The prose under each button. `sleep` reads as what it does rather than as a mode name:
@@ -108,22 +108,6 @@ export function outcomeOf(body, dryRun) {
     tag: isNoChanges(body) ? 'No changes' : (dryRun ? 'Dry run' : 'Committed'),
     record: body,
     dryRun: !!dryRun,
-  };
-}
-
-/**
- * A thrown error -> the `Failed` row it becomes.
- *
- * `github` carries GitHub's own words on `REF_CONFLICT`, which is the only place the
- * branch-protection failure mode says anything at all. Nothing detects it, because ticket
- * 26 ships no observer.
- */
-export function errorOf(err) {
-  return {
-    text: err instanceof ApiError ? (err.detail || err.message) : String(err),
-    remedy: err instanceof ApiError ? err.remedy : null,
-    code: err instanceof ApiError ? err.code : null,
-    github: err instanceof ApiError ? err.extras.github_message : null,
   };
 }
 

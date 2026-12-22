@@ -13,6 +13,7 @@
  */
 import { createClient } from './api.js';
 import { sessionId as readOrMakeSessionId, readAuth } from './persist.js';
+import { ui } from './store.js';
 
 /**
  * This tab's lease identity (ticket 14 Q6), generated once and never cleared.
@@ -38,4 +39,6 @@ export const api = createClient({
   fetchImpl: (...args) => window.fetch(...args),
   getToken: () => (readAuth(window.sessionStorage) || {}).token || null,
   getSessionId: () => tabSessionId,
+  // A 401 on ANY call puts the sign-in window over the still-mounted app (ticket 23 Q15).
+  onAuthExpired: () => { ui.reauth = true; ui.gateError = ''; },
 });

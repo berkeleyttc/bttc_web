@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
-  ApiError, isNoChanges, isAuthExpired, isLeaseConflict, remedyFor, LEASE_LOST,
+  ApiError, isNoChanges, isAuthExpired, isLeaseConflict, remedyFor, LEASE_LOST, errorOf,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
@@ -390,5 +390,60 @@ describe('POST /events/update — the editable roster counter', () => {
     const { calls, client } = harness();
     await client.setMaxCapacity(41, 62);
     assert.ok(!calls[0].url.includes('session_id'));
+  });
+});
+
+describe('an expired login is handled once, for every call', () => {
+  function expiring(body, status = 401) {
+    let raised = 0;
+    const client = createClient({
+      fetchImpl: async () => ({ ok: false, status, text: async () => JSON.stringify(body) }),
+      getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+      onAuthExpired: () => { raised += 1; },
+    });
+    return { client, raised: () => raised };
+  }
+
+  it('raises it on a score save, and still throws so the caller keeps its draft', async () => {
+    const { client, raised } = expiring({ code: 'TOKEN_INVALID', detail: 'x' });
+    await assert.rejects(client.submitScores(3, []), (e) => isAuthExpired(e));
+    assert.equal(raised(), 1);
+  });
+
+  it('not on the sign-in itself, a bad API key or any other refusal', async () => {
+    const login = expiring({ code: 'TOKEN_INVALID', detail: 'x' });
+    await assert.rejects(login.client.login('4085551212', '482913'));
+    assert.equal(login.raised(), 0);
+    for (const other of [expiring({ detail: 'Invalid api key' }),
+                         expiring({ code: 'LEASE_REQUIRED', detail: 'x' }, 409)]) {
+      await assert.rejects(other.client.getSession());
+      assert.equal(other.raised(), 0);
+    }
+  });
+});
+
+describe('errorOf -- a Failed row says what the screen and the runbook both say', () => {
+  it('carries detail, remedy and code off an ApiError', () => {
+    const err = new ApiError({ status: 409, code: 'DRAW_MISSING', detail: 'No draw yet.' });
+    const out = errorOf(err);
+    assert.equal(out.text, 'No draw yet.');
+    assert.equal(out.code, 'DRAW_MISSING');
+    assert.ok(out.remedy, 'DRAW_MISSING has a remedy in the registry');
+  });
+
+  it('surfaces GitHub own words on REF_CONFLICT -- the only place that failure speaks', () => {
+    const err = new ApiError({
+      status: 409, code: 'REF_CONFLICT', detail: 'refused',
+      extras: { github_message: 'required status check is expected' },
+    });
+    assert.equal(errorOf(err).github, 'required status check is expected');
+  });
+
+  it('degrades a non-ApiError throw to its string, with nothing invented around it', () => {
+    const out = errorOf(new TypeError('fetch failed'));
+    assert.match(out.text, /fetch failed/);
+    assert.equal(out.code, null);
+    assert.equal(out.remedy, null);
+    assert.equal(out.github, null);
   });
 });

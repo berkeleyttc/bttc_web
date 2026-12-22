@@ -229,6 +229,23 @@ export function isAuthExpired(err) {
   return err instanceof ApiError && err.code === 'TOKEN_INVALID';
 }
 
+/**
+ * A thrown error -> what a banner or a `Failed` row prints. One shape for every tab.
+ *
+ * `github` carries GitHub's own words on `REF_CONFLICT`, which is the only place the
+ * branch-protection failure mode says anything at all. Nothing detects it, because ticket
+ * 26 ships no observer.
+ */
+export function errorOf(err) {
+  const known = err instanceof ApiError;
+  return {
+    text: known ? (err.detail || err.message) : String(err),
+    remedy: known ? err.remedy : null,
+    code: known ? err.code : null,
+    github: known ? err.extras.github_message : null,
+  };
+}
+
 /** True when someone else holds the lease.  Carries `extras.holder`. */
 export function isLeaseConflict(err) {
   return err instanceof ApiError
@@ -320,8 +337,12 @@ function toApiError(status, body) {
  * @param {string}   [opts.baseUrl]     the proxy prefix
  * @param {Function} opts.getToken      () => the operator token, or null before login
  * @param {Function} opts.getSessionId  () => this tab's lease identity
+ * @param {Function} [opts.onAuthExpired]  called when the login has expired, on any call
+ *   but the sign-in. The error is still thrown, so the caller keeps its state.
  */
-export function createClient({ fetchImpl, baseUrl = DEFAULT_BASE_URL, getToken, getSessionId }) {
+export function createClient({
+  fetchImpl, baseUrl = DEFAULT_BASE_URL, getToken, getSessionId, onAuthExpired = () => {},
+}) {
   if (typeof fetchImpl !== 'function') throw new Error('createClient needs a fetch');
 
   async function request(method, path, { body, auth = true, gated = false } = {}) {
@@ -351,7 +372,11 @@ export function createClient({ fetchImpl, baseUrl = DEFAULT_BASE_URL, getToken, 
       });
     }
     const parsed = await readBody(response);
-    if (!response.ok) throw toApiError(response.status, parsed);
+    if (!response.ok) {
+      const err = toApiError(response.status, parsed);
+      if (auth && isAuthExpired(err)) onAuthExpired();
+      throw err;
+    }
     return parsed;
   }
 
