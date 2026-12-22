@@ -21,9 +21,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// The proxy validates its env at import time and throws without these.
-process.env.BTTC_API_URL = process.env.BTTC_API_URL || 'http://example.invalid';
-process.env.BTTC_API_KEY = process.env.BTTC_API_KEY || 'test-key';
+// The proxy validates its env at import time and throws without these. Both pairs, because
+// USE_DEV_API decides which one it reads, and this must run on a branch under test too.
+for (const [name, value] of [['BTTC_API_URL', 'http://api.invalid'], ['BTTC_API_KEY', 'k'],
+                             ['BTTC_API_DEV_URL', 'http://dev.invalid'], ['BTTC_DEV_API_KEY', 'k']]) {
+  process.env[name] = process.env[name] || value;
+}
 
 const { ALLOWED_ROUTES, normalisePath, isAllowed } =
   require('../../netlify/functions/api.js');
@@ -36,58 +39,62 @@ function allowed(method, rawPath) {
 }
 
 // --------------------------------------------------------------- what must keep working
+const IN_USE_TODAY = [
+  // roster/roster.js, admin/admin.js
+  ['GET', `${P}/rr/roster`],
+  // registration/registration.js
+  ['GET', `${P}/rr/search`],
+  ['POST', `${P}/rr/capacity`],
+  ['POST', `${P}/rr/register`],
+  ['POST', `${P}/rr/unregister`],
+  // admin/admin.js, admin/audit.js
+  ['POST', `${P}/rr/registration/confirm`],
+  ['GET', `${P}/rr/registration-audit`],
+  // admin/events.js -- the panel that opens and closes the Friday event
+  ['POST', `${P}/events/all`],
+  ['POST', `${P}/events/open`],
+  ['POST', `${P}/events/close`],
+  // the League Manager's roster cap
+  ['POST', `${P}/events/update`],
+  // signup/signup.js
+  ['GET', `${P}/player/search`],
+  ['POST', `${P}/player/signup`],
+];
+
 test('every path the four live apps call is permitted', () => {
-  const inUseToday = [
-    // roster/roster.js, admin/admin.js
-    ['GET', `${P}/rr/roster`],
-    ['GET', `${P}/rr/roster?include_id=true`.split('?')[0]],
-    // registration/registration.js
-    ['GET', `${P}/rr/search`],
-    ['POST', `${P}/rr/capacity`],
-    ['POST', `${P}/rr/register`],
-    ['POST', `${P}/rr/unregister`],
-    // admin/admin.js, admin/audit.js
-    ['POST', `${P}/rr/registration/confirm`],
-    ['GET', `${P}/rr/registration-audit`],
-    // admin/events.js -- the panel that opens and closes the Friday event
-    ['POST', `${P}/events/all`],
-    ['POST', `${P}/events/open`],
-    ['POST', `${P}/events/close`],
-    // signup/signup.js
-    ['GET', `${P}/player/search`],
-    ['POST', `${P}/player/signup`],
-  ];
-  for (const [method, path] of inUseToday) {
+  for (const [method, path] of IN_USE_TODAY) {
     assert.ok(allowed(method, path),
       `${method} ${path} is used by a live app and would now 404 at the proxy`);
   }
 });
 
+const LEAGUE_MANAGER = [
+  ['POST', `${P}/rr/login`],            // must work with no operator token at all
+  ['GET', `${P}/rr/session`],
+  ['POST', `${P}/rr/draw`],
+  ['POST', `${P}/rr/groups/1/scores`],
+  ['POST', `${P}/rr/groups/10/scores`],
+  ['POST', `${P}/rr/results`],
+  ['POST', `${P}/rr/roster/update`],
+];
+
 test('the League Manager router is reachable, login included', () => {
-  const lm = [
-    ['POST', `${P}/rr/login`],            // must work with no operator token at all
-    ['GET', `${P}/rr/session`],
-    ['POST', `${P}/rr/draw`],
-    ['POST', `${P}/rr/groups/1/scores`],
-    ['POST', `${P}/rr/groups/10/scores`],
-    ['POST', `${P}/rr/results`],
-    ['POST', `${P}/rr/roster/update`],
-  ];
-  for (const [method, path] of lm) {
+  for (const [method, path] of LEAGUE_MANAGER) {
     assert.ok(allowed(method, path), `${method} ${path} must reach the API`);
   }
 });
 
+const RESERVED = [
+  ['GET', `${P}/rr/lock`], ['POST', `${P}/rr/lock`],
+  ['POST', `${P}/rr/lock/takeover`], ['POST', `${P}/rr/lock/release`],
+  ['POST', `${P}/rr/publish`],
+  ['GET', `${P}/rr/members`], ['POST', `${P}/rr/member`],
+  ['POST', `${P}/rr/roster/add`], ['POST', `${P}/rr/roster/remove`],
+  ['POST', `${P}/rr/roster/promote`],
+];
+
 test('the reserved slots are listed, so landing one is not also a proxy bug', () => {
-  const reserved = [
-    ['GET', `${P}/rr/lock`], ['POST', `${P}/rr/lock`],
-    ['POST', `${P}/rr/lock/takeover`], ['POST', `${P}/rr/lock/release`],
-    ['POST', `${P}/rr/publish`],
-    ['GET', `${P}/rr/members`], ['POST', `${P}/rr/member`],
-    ['POST', `${P}/rr/roster/add`], ['POST', `${P}/rr/roster/remove`],
-    ['POST', `${P}/rr/roster/promote`],
-  ];
-  for (const [method, path] of reserved) {
+  for (const [method, path] of RESERVED) {
     assert.ok(allowed(method, path), `${method} ${path}`);
   }
 });
@@ -177,6 +184,26 @@ test('nothing unlisted gets through, including plausible near-misses', () => {
   for (const [method, path] of notRoutes) {
     assert.ok(!allowed(method, path), `${method} ${path} should not be proxied`);
   }
+});
+
+// Kept by ticket 13 Q2b, and the preview; each has a test of its own above.
+const TESTED_ALONE = [
+  ['GET', `${P}/player/db/search`], ['PUT', `${P}/player/1001`], ['DELETE', `${P}/player/1001`],
+  ['GET', `${P}/rr/publish/preview`],
+];
+
+test('every entry on the list is reached by a path tested here', () => {
+  // Removing an entry must turn something red. `/events/update` was on no list, so deleting
+  // it would have broken the roster cap with every test green.
+  const paths = [...IN_USE_TODAY, ...LEAGUE_MANAGER, ...RESERVED, ...TESTED_ALONE];
+  const hits = (pattern, path) => {
+    const want = pattern.split('/');
+    const got = normalisePath(path).split('/');
+    return want.length === got.length && want.every((s, i) => s[0] === ':' || s === got[i]);
+  };
+  const untested = ALLOWED_ROUTES.filter(([method, pattern]) =>
+    !paths.some(([m, path]) => m === method && hits(pattern, path)));
+  assert.deepStrictEqual(untested, []);
 });
 
 test('the list is well formed', () => {

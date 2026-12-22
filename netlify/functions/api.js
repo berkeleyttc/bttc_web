@@ -61,8 +61,6 @@ const ALLOWED_ROUTES = [
   ['POST',   '/rr/register'],               // registration/registration.js
   ['POST',   '/rr/unregister'],             // registration/registration.js
   ['POST',   '/rr/registration/confirm'],   // admin/admin.js
-  ['GET',    '/rr/waitlist'],               // ships today; keep it reachable
-  ['POST',   '/rr/waitlist/promote'],       // unreachable in prod, zero callers, kept
   ['GET',    '/player/search'],             // signup/signup.js
   ['POST',   '/player/signup'],             // signup/signup.js
   ['POST',   '/events/all'],                // admin/events.js
