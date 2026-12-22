@@ -167,6 +167,9 @@ exports.handler = async (event, context) => {
     };
   }
 
+  // Out here because the catch below logs it.
+  let targetUrl = null;
+
   try {
     // Normalise first, then check the allowlist. Anything not on it never reaches
     // bttc_api at all -- it 404s here, with no hint that the backend exists.
@@ -185,7 +188,7 @@ exports.handler = async (event, context) => {
       : '';
     
     // Construct the target URL using the hidden endpoint
-    const targetUrl = `${BTTC_API_URL}${path}${queryString}`;
+    targetUrl = `${BTTC_API_URL}${path}${queryString}`;
     
     // Prepare request options
     const requestOptions = {
