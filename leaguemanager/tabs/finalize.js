@@ -72,7 +72,7 @@
 const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
-import { errorOf } from '../api.js';
+import { errorOf, rereadAfterSave } from '../api.js';
 import { session, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf,
@@ -118,8 +118,8 @@ export const FinalizeTab = {
         // A pure recompute, so corrections are the ordinary flow replayed and
         // idempotency falls out free (ticket 12). Re-read so the standings the Results
         // tab renders are the ones just written.
-        const s = await api.getSession(eventId.value);
-        if (s) applySession(s);
+        resultsBanner.value.remedy = await rereadAfterSave(
+          () => api.getSession(eventId.value), applySession);
       } catch (err) {
         resultsBanner.value = { ok: false, ...errorOf(err) };
       } finally {

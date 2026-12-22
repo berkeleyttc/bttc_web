@@ -226,9 +226,10 @@ const Shell = {
         body = await api.getLock(eventId.value);
         if (!(await settleLock(body))) return;
       } catch (err) {
-        // Left silent on purpose (an expired login has already raised the overlay): a dropped poll on gym wifi is
-        // not news, and another is already scheduled. Ticket 19 Q10's "no silent
-        // retry" is about MUTATIONS -- this is a read that repeats by construction.
+        // Left silent on purpose (an expired login has already raised the overlay): a
+        // dropped poll on gym wifi is not news, and another is already scheduled. Ticket
+        // 19 Q10's "no silent retry" is about MUTATIONS -- this is a read that repeats by
+        // construction.
         return;
       }
 

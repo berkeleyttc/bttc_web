@@ -246,6 +246,29 @@ export function errorOf(err) {
   };
 }
 
+/**
+ * What a dropped connection proves, and no more. A write may have landed before its reply
+ * was lost, so the honest word is "may"; a read never saves anything.
+ */
+function noConnection(method, auth) {
+  if (!auth) return 'No connection to the server.';           // the sign-in
+  return method === 'GET' ? 'Could not load — no connection to the server.'
+    : 'No connection — this may not have been saved.';
+}
+
+/**
+ * Re-read the evening after a save that WORKED. Returns null, or a sentence to put beside
+ * the success message: a dropped re-read must never replace it with an error.
+ */
+export async function rereadAfterSave(read, apply) {
+  try {
+    apply(await read());
+    return null;
+  } catch (err) {
+    return 'The screen could not be refreshed and may be out of date. Reload the page to update it.';
+  }
+}
+
 /** True when someone else holds the lease.  Carries `extras.holder`. */
 export function isLeaseConflict(err) {
   return err instanceof ApiError
@@ -367,7 +390,7 @@ export function createClient({
       throw new ApiError({
         status: 0,
         code: null,
-        detail: 'Not saved — no connection to the server.',
+        detail: noConnection(method, auth),
         extras: { cause: String(err) },
       });
     }

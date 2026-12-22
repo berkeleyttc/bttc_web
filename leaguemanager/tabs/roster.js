@@ -39,7 +39,7 @@
 const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
-import { errorOf } from '../api.js';
+import { errorOf, rereadAfterSave } from '../api.js';
 import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui,
   rosterIsCurrent, rosterNotice } from '../store.js';
 import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
@@ -255,8 +255,8 @@ export const RosterTab = {
       // `fee` and `expected_purse` on every read (session 4 dropped the frozen
       // `registrations.age_status`). Re-read so the roster row shows the new fee
       // rather than a stale one.
-      const s = await run(() => api.getSession(eventId.value));
-      if (s) applySession(s);
+      const note = await rereadAfterSave(() => api.getSession(eventId.value), applySession);
+      if (note) banner.value = { text: 'Saved.', remedy: note, code: null };
     }
 
     /** Someone registered online while this was open. Unsaved work elsewhere is kept. */

@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
   ApiError, isNoChanges, isAuthExpired, isLeaseConflict, remedyFor, LEASE_LOST, errorOf,
+  rereadAfterSave,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
@@ -283,6 +284,22 @@ describe('the error body shapes, including the three that carry no code', () => 
     assert.equal(err.status, 0);
     assert.ok(err.detail.includes('no connection'));
   });
+
+  it('says only what a dropped connection proves', async () => {
+    const client = createClient({
+      fetchImpl: async () => { throw new TypeError('Failed to fetch'); },
+      getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+    });
+    const said = async (call) => (await call.then(() => null, (e) => e)).detail;
+    // A read saves nothing, so "Not saved" was noise. A write may have landed before the
+    // reply was lost, so "Not saved" was a claim nobody could check.
+    assert.equal(await said(client.getSession()), 'Could not load — no connection to the server.');
+    assert.equal(await said(client.submitScores(3, [])),
+      'No connection — this may not have been saved.');
+    assert.equal(await said(client.updateMember(8, { firstName: 'J' })),
+      'No connection — this may not have been saved.');
+    assert.equal(await said(client.login('4085551212', '482913')), 'No connection to the server.');
+  });
 });
 
 describe('PUT /player/{id} — the member edit form', () => {
@@ -445,5 +462,22 @@ describe('errorOf -- a Failed row says what the screen and the runbook both say'
     assert.equal(out.code, null);
     assert.equal(out.remedy, null);
     assert.equal(out.github, null);
+  });
+});
+
+describe('re-reading the evening after a save that worked', () => {
+  it('applies it and adds nothing when the read works', async () => {
+    const got = [];
+    assert.equal(await rereadAfterSave(async () => 'evening', (s) => got.push(s)), null);
+    assert.deepEqual(got, ['evening']);
+  });
+
+  it('a failed read is a note beside the success, never a failure of the save', async () => {
+    // Ratings applied for 64 players, the re-read dropped, and the screen said "Not saved".
+    const note = await rereadAfterSave(async () => { throw new Error('dropped'); }, () => {
+      assert.fail('nothing to apply');
+    });
+    assert.match(note, /out of date/);
+    assert.doesNotMatch(note, /not saved/i);
   });
 });
