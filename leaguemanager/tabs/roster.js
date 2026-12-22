@@ -248,6 +248,11 @@ export const RosterTab = {
       if (note) banner.value = { text: 'Saved.', remedy: note, code: null };
     }
 
+    async function undelete() {
+      const m = selectedMember.value;
+      if (await run(() => api.undeleteMember(m.user_id))) m.is_active = true;
+    }
+
     /** Someone registered online while this was open. Unsaved work elsewhere is kept. */
     async function refreshRoster() {
       const s = await run(() => api.getSession(eventId.value));
@@ -407,7 +412,7 @@ export const RosterTab = {
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
       mode, form, duplicates, pinHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
       capDraft,
-      select, startCreate, startEdit, createMember, saveMember,
+      select, startCreate, startEdit, createMember, saveMember, undelete,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
       feeLabel, statusLabel, rosterNotice, refreshRoster,
     };
@@ -425,6 +430,7 @@ export const RosterTab = {
       </div>
       <p class="lm-count">{{ searchNote }}</p>
       <button v-for="m in found.rows" :key="m.user_id" type="button" class="lm-rail-row"
+              :class="{ 'lm-deleted-row': m.is_active === false }"
               :aria-current="m.user_id === selectedId" @click="select(m.user_id)">
         <span class="lm-grow">{{ m.last_name }}, {{ m.first_name }}</span>
         <span class="lm-num">{{ m.latest_rating ?? '—' }}</span>
@@ -519,9 +525,12 @@ export const RosterTab = {
           rating {{ selectedMember.latest_rating ?? '—' }} ·
           {{ selectedMember.age_status || 'adult' }} ·
           {{ selectedMember.phone_number || 'no phone' }}
-          <span v-if="selectedMember.is_active === false"> · inactive</span>
+          <span v-if="selectedMember.is_active === false"> · deleted</span>
         </p>
         <div class="lm-row2" style="margin-top:12px">
+          <!-- Only an explicit false is deleted. Null means active. -->
+          <button v-if="selectedMember.is_active === false" class="btn btn-secondary"
+                  type="button" :disabled="isReadOnly || busy" @click="undelete">Undelete</button>
           <button class="btn btn-ghost" type="button" :disabled="isReadOnly" @click="startEdit">
             Edit details
           </button>

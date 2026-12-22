@@ -306,7 +306,7 @@ describe('PUT /player/{id} — the member edit form', () => {
   it('never sends role or is_active', async () => {
     // UpdatePlayerRequest accepts both and the proxy allowlists the route. `role` is what
     // ticket 13 Q2b's three-request bypass writes; `is_active` is ticket 31's soft delete,
-    // which has its own path. **`token` used to be on this list** and came off when F30
+    // which `undeleteMember` alone writes. **`token` used to be on this list** and came off when F30
     // shipped the PIN field — see the three cases below, which are what replaced it.
     const { calls, client } = harness();
     await client.updateMember(812, {
@@ -316,6 +316,14 @@ describe('PUT /player/{id} — the member edit form', () => {
     for (const forbidden of ['role', 'is_active']) {
       assert.equal(forbidden in calls[0].body, false, forbidden + ' must never be sent');
     }
+  });
+
+  it('undeleteMember sends is_active and nothing else', async () => {
+    const { calls, client } = harness();
+    await client.undeleteMember(812);
+    assert.equal(calls[0].init.method, 'PUT');
+    assert.equal(calls[0].url, '/.netlify/functions/api/player/812');
+    assert.deepEqual(calls[0].body, { is_active: true });
   });
 
   it('omits token entirely when the PIN field was left blank — blank means unchanged', async () => {

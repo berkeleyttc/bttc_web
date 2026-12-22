@@ -289,6 +289,12 @@
 	background: var(--lm-status-unpaid-row);
 }
 
+/* A deleted member, in the search results. Opening the row offers Undelete. */
+#lm-app .lm-rail-row.lm-deleted-row,
+#lm-app .lm-rail-row.lm-deleted-row .lm-num {
+	color: var(--color-neutral-500);
+}
+
 #lm-app .lm-rail-row .lm-grow {
 	flex: 1;
 }

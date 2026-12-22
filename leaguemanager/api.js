@@ -513,7 +513,8 @@ export function createClient({
      * allowlists this route:
      *
      * - **`role`** is what the three-request bypass writes (13 Q2b). Not ours to send.
-     * - **`is_active`** is ticket 31's soft delete, which has its own path.
+     * - **`is_active`** is ticket 31's soft delete. `undeleteMember` below is the one thing
+     *   here that writes it, so saving the form can never restore or delete anyone.
      *
      * **`token` was the third, until F30 shipped 2026-09-10.** It is the member's
      * six-digit PIN and it is now sent -- but only ever *written*, never read back:
@@ -561,6 +562,10 @@ export function createClient({
       }
       return request('PUT', '/player/' + userId, { body });
     },
+
+    /** Restore a deleted member (ticket 31 Q4). */
+    undeleteMember: (userId) =>
+      request('PUT', '/player/' + userId, { body: { is_active: true } }),
 
     /** Exposed for the unload path, which needs the URL and headers without a promise. */
     _describeRelease: (eventId) => ({
