@@ -70,7 +70,7 @@ test('every form field has a label', () => {
 });
 
 test('every picture has a description', () => {
-  for (const file of ['index.html', 'about.html', 'coaching.html', 'draw-brackets/index.html', 'draw-brackets-templates/index-asleep.html']) {
+  for (const file of ['index.html', 'about.html', 'coaching.html', 'draw-brackets-templates/index-asleep.html']) {
     for (const image of read(file).match(/<img\b[^>]*>/g) || []) assert.match(image, /\salt="/, `${file}: ${image}`);
   }
 });

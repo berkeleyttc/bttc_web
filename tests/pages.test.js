@@ -4,10 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT } = require('./page');
 
-// Every page but the archives. Published results and old/ are never edited.
+// Every page but the archives, which are never edited, and draw-brackets/, which the
+// scoring program overwrites every week.
 const findPages = (folder) => fs.readdirSync(path.join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
   const file = path.join(folder, entry.name);
-  if (entry.isDirectory()) return ['results', 'old', 'node_modules', '.git', '.netlify'].includes(file) ? [] : findPages(file);
+  if (entry.isDirectory()) return ['results', 'old', 'draw-brackets', 'node_modules', '.git', '.netlify'].includes(file) ? [] : findPages(file);
   return file.endsWith('.html') ? [file] : [];
 });
 const PAGES = findPages('').filter((file) => !file.startsWith('google')).map((file) => ({ file, html: fs.readFileSync(path.join(ROOT, file), 'utf8') }));
@@ -37,5 +38,12 @@ test('visitors can zoom in on every page', () => {
 test('titles and the venue name are right', () => {
   assert.deepEqual(pagesWith(/<title>[^<]*Vue/), []);
   assert.deepEqual(pagesWith(/James Kenny\b/), []);
-  assert.ok(pagesWith(/James Kenney\b/).includes('draw-brackets/index.html'));
+  assert.ok(pagesWith(/James Kenney\b/).includes('draw-brackets-templates/index-asleep.html'));
+});
+
+test('the narrow-screen layout of the results is not used on paper, where groups would be cut off', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/_results-rr.css'), 'utf8');
+  const rules = css.match(/@media[^{]*max-width[^{]*/g);
+  assert.ok(rules.length);
+  for (const rule of rules) assert.match(rule, /^@media screen and/);
 });
