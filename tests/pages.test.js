@@ -33,3 +33,9 @@ test('visitors can zoom in on every page', () => {
   assert.deepEqual(pagesWith(/maximum-scale|user-scalable/), []);
   assert.deepEqual(PAGES.filter(({ html }) => !/<meta (name="viewport"|http-equiv="refresh")/.test(html)).map(({ file }) => file), []);
 });
+
+test('titles and the venue name are right', () => {
+  assert.deepEqual(pagesWith(/<title>[^<]*Vue/), []);
+  assert.deepEqual(pagesWith(/James Kenny\b/), []);
+  assert.ok(pagesWith(/James Kenney\b/).includes('draw-brackets/index.html'));
+});
