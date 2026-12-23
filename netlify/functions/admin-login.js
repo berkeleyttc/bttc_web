@@ -1,138 +1,65 @@
 /**
- * Admin Login Authentication Function
- * 
- * Verifies admin credentials against environment variables.
- * Returns a success response if credentials are valid.
- * 
- * Environment Variables Required:
- * - ADMIN_USERNAME: Admin username
- * - ADMIN_PASSWORD: Admin password
- * 
- * Request Body:
- * {
- *   username: string,
- *   password: string
- * }
- * 
- * Response:
- * {
- *   success: boolean,
- *   message: string,
- *   token?: string (optional session token)
- * }
+ * Admin sign-in.
+ *
+ * POST   {username, password}  sets the signed session cookie
+ * DELETE                       signs out
+ *
+ * Required environment variables (there are no defaults; sign-in is refused
+ * until all three are set):
+ * - ADMIN_USERNAME
+ * - ADMIN_PASSWORD
+ * - ADMIN_SESSION_SECRET: at least 32 random characters
+ *
+ * The api function checks the cookie on every admin route.
  */
 
-const crypto = require('crypto');
+const {
+  getAdminConfig, safeEqual, createSession, sessionCookie, clearedCookie
+} = require('../lib/admin-session');
 
-exports.handler = async (event, context) => {
-  // Only allow POST requests
+const FAILED_LOGIN_DELAY_MS = 1000;
+
+const respond = (statusCode, body, headers = {}) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
+  body: JSON.stringify(body)
+});
+
+exports.handler = async (event) => {
+  if (event.httpMethod === 'DELETE') {
+    return respond(200, { success: true, message: 'Signed out.' }, { 'Set-Cookie': clearedCookie(event) });
+  }
   if (event.httpMethod !== 'POST') {
-    return {
-      statusCode: 405,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type'
-      },
-      body: JSON.stringify({
-        success: false,
-        message: 'Method not allowed. Use POST.'
-      })
-    };
+    return respond(405, { success: false, message: 'Method not allowed. Use POST.' });
   }
 
-  // Handle CORS preflight
-  if (event.httpMethod === 'OPTIONS') {
-    return {
-      statusCode: 200,
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type'
-      },
-      body: ''
-    };
+  const config = getAdminConfig();
+  if (!config) {
+    console.error('[AdminLogin] ADMIN_USERNAME, ADMIN_PASSWORD or ADMIN_SESSION_SECRET is missing or too short');
+    return respond(503, { success: false, message: 'Admin sign-in is not set up. Please contact the site maintainer.' });
   }
 
+  let credentials;
   try {
-    // Parse request body
-    const body = JSON.parse(event.body || '{}');
-    const { username, password } = body;
-
-    // Validate input
-    if (!username || !password) {
-      return {
-        statusCode: 400,
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*'
-        },
-        body: JSON.stringify({
-          success: false,
-          message: 'Username and password are required.'
-        })
-      };
-    }
-
-    // Get credentials from environment variables
-    const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-    const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'bttc2024';
-
-    // Verify credentials
-    if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
-      // Generate a simple session token (in production, use JWT)
-      const sessionToken = crypto.randomBytes(32).toString('hex');
-      const expiresAt = Date.now() + (24 * 60 * 60 * 1000); // 24 hours
-
-      console.log('[AdminLogin] Successful login for user:', username);
-
-      return {
-        statusCode: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*'
-        },
-        body: JSON.stringify({
-          success: true,
-          message: 'Login successful.',
-          token: sessionToken,
-          expiresAt: expiresAt
-        })
-      };
-    }
-
-    // Invalid credentials
-    console.log('[AdminLogin] Failed login attempt for user:', username);
-    
-    // Add a small delay to prevent brute force attacks
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    return {
-      statusCode: 401,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*'
-      },
-      body: JSON.stringify({
-        success: false,
-        message: 'Invalid username or password.'
-      })
-    };
-
-  } catch (error) {
-    console.error('[AdminLogin] Error:', error);
-
-    return {
-      statusCode: 500,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*'
-      },
-      body: JSON.stringify({
-        success: false,
-        message: 'An error occurred during authentication. Please try again.'
-      })
-    };
+    credentials = JSON.parse(event.body || '{}') || {};
+  } catch {
+    return respond(400, { success: false, message: 'Invalid request.' });
   }
+  const { username, password } = credentials;
+  if (!username || !password) {
+    return respond(400, { success: false, message: 'Username and password are required.' });
+  }
+
+  // Check both, so the response does not reveal which one was wrong
+  const usernameOk = safeEqual(username, config.username);
+  const passwordOk = safeEqual(password, config.password);
+  if (!usernameOk || !passwordOk) {
+    console.log('[AdminLogin] Failed login attempt');
+    await new Promise((resolve) => setTimeout(resolve, FAILED_LOGIN_DELAY_MS));
+    return respond(401, { success: false, message: 'Invalid username or password.' });
+  }
+
+  const { token, expiresAt } = createSession(config);
+  console.log('[AdminLogin] Successful login');
+  return respond(200, { success: true, message: 'Login successful.', expiresAt }, { 'Set-Cookie': sessionCookie(event, token) });
 };

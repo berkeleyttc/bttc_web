@@ -34,6 +34,11 @@ curl http://localhost:8888/.netlify/functions/api/rr/roster
 ### API proxy pattern
 Frontend → `/.netlify/functions/api` → Netlify function adds auth headers → hidden backend API. This keeps the backend URL and API key out of frontend code.
 
+`netlify/functions/api.js` holds an allowlist of routes. Public routes are open; admin routes need the signed session cookie set by `admin-login.js`; everything else is refused. When a page needs a new API route, add it to the list there. Admin sign-in needs `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` (32+ characters) and has no defaults.
+
+### Tests
+`node --test tests/*.test.js` (Node 20, no packages to install).
+
 ### Vue.js apps (loaded via CDN)
 Each app is a self-contained directory with its own `index.html`, JS, and CSS:
 - **`registration/`** — Weekly round-robin registration

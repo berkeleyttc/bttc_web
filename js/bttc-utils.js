@@ -80,6 +80,10 @@ const handleApiResponse = async (response) => {
     let errorMessage = 'Server error';
     try {
       const errorData = await response.json();
+      if (errorData.code === 'ADMIN_LOGIN_REQUIRED') {
+        // The admin shell listens for this and shows the sign-in form again
+        window.dispatchEvent(new CustomEvent('bttc-admin-login-required'));
+      }
       // FastAPI returns errors as {"detail": "..."}; check it first so API messages
       // (e.g. "An OPEN event for this type and date already exists.") reach the user
       // instead of the generic fallback.
