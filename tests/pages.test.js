@@ -27,3 +27,9 @@ test('coaching videos load only when played, and show a picture until then', () 
     assert.ok(fs.statSync(path.join(ROOT, poster)).size < 100_000, poster);
   }
 });
+
+test('visitors can zoom in on every page', () => {
+  assert.ok(PAGES.length > 15);
+  assert.deepEqual(pagesWith(/maximum-scale|user-scalable/), []);
+  assert.deepEqual(PAGES.filter(({ html }) => !/<meta (name="viewport"|http-equiv="refresh")/.test(html)).map(({ file }) => file), []);
+});

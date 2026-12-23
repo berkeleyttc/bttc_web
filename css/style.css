@@ -497,3 +497,8 @@ ol .sub { list-style-type: lower-alpha; }
 
 #group-button { background-color: rgb(120, 55, 171); display: inline-block; background-image: -webkit-linear-gradient(top, rgb(120, 55, 171), rgb(110, 50, 157)); font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif, Roboto; line-height: 20px; font-size: 13px; color: white; padding: 2px 9px; text-decoration: none; border-radius: 2px; float: left; margin-right: 10px; border: 1px solid rgb(139, 41, 214); }
 #group-button:hover { background-color: rgb(172, 76, 245); background-image: -webkit-linear-gradient(top, rgb(172, 76, 245), rgb(163, 72, 232)); border-color: rgb(96, 21, 153); }
+
+/* The twelve-month table is wider than the smallest phones */
+@media (max-width: 480px) {
+	.results { overflow-x: auto; }
+}
