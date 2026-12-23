@@ -1,18 +1,16 @@
 // BTTC Round Robin Roster
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, readSchedule, isRosterVisible
 
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
 const CACHE_KEYS = {
-  ROSTER: 'bttc_roster_cache',
-  EVENT_METADATA: 'bttc_event_metadata'
+  ROSTER: 'bttc_roster_cache'
 };
 
 // Cache TTL configuration (in milliseconds)
 // Defaults from ENV or fallback to reasonable defaults
 const CACHE_TTL = {
-  ROSTER: (typeof ENV !== 'undefined' && ENV.CACHE_TTL_ROSTER ? ENV.CACHE_TTL_ROSTER : 45) * 1000,    // Default: 45 seconds
-  EVENT_METADATA: 24 * 60 * 60 * 1000  // 24 hours (event date never changes once set)
+  ROSTER: (typeof ENV !== 'undefined' && ENV.CACHE_TTL_ROSTER ? ENV.CACHE_TTL_ROSTER : 45) * 1000    // Default: 45 seconds
 };
 
 const getCachedData = (cacheKey, ttl) => {
@@ -64,41 +62,6 @@ const clearCache = (cacheKey) => {
   }
 };
 
-// Helper functions for event metadata cache (shared with registration page)
-const getEventMetadataCache = () => {
-  try {
-    const cached = sessionStorage.getItem(CACHE_KEYS.EVENT_METADATA);
-    if (!cached) return null;
-
-    const { data, timestamp } = JSON.parse(cached);
-    const now = Date.now();
-    const age = now - timestamp;
-
-    // Check if cache is still valid (24 hours TTL)
-    if (age < CACHE_TTL.EVENT_METADATA) {
-      return data;
-    }
-
-    // Cache expired, remove it
-    sessionStorage.removeItem(CACHE_KEYS.EVENT_METADATA);
-    return null;
-  } catch (err) {
-    return null;
-  }
-};
-
-const setEventMetadataCache = (eventDate, eventType) => {
-  try {
-    const cacheEntry = {
-      data: { eventDate, eventType },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(CACHE_KEYS.EVENT_METADATA, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
-  }
-};
-
 const RosterApp = {
   setup() {
     // Load configuration constants from ENV (or use defaults)
@@ -109,18 +72,6 @@ const RosterApp = {
     const fallbackPlayerCap = typeof ENV !== 'undefined' ? ENV.FALLBACK_PLAYER_CAP : 65;
     const devOverride = typeof ENV !== 'undefined' ? (ENV.DEV_OVERRIDE ?? false) : false;
     const registrationClosed = typeof ENV !== 'undefined' ? (ENV.REGISTRATION_CLOSED ?? false) : false;
-    const timezone = typeof ENV !== 'undefined' ? ENV.TIMEZONE : 'America/Los_Angeles';
-
-    // Opening configuration (default: Thursday at 21:00)
-    const openingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_DAY : 4;    // Thursday = 4
-    const openingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_HOUR : 21; // 21:00 (9 PM)
-    const openingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_MINUTE : 0;
-
-    // Closing configuration (default: Friday at 18:00)
-    const closingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_DAY : 5;    // Friday = 5
-    const closingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_HOUR : 18; // 18:00 (6 PM)
-    const closingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_MINUTE : 0;
-
     // API endpoint for fetching roster
     const API_URL = `${apiUrl}/rr/roster`;
 
@@ -137,7 +88,8 @@ const RosterApp = {
       waitlistCount: 0,               // Number of people on waitlist
       eventOpen: true,                // Whether event is accepting registrations
       eventDate: null,                // Event date (ISO format YYYY-MM-DD)
-      eventType: null                 // Event type (e.g., "rr", "tournament", "group_training")
+      eventType: null,                // Event type (e.g., "rr", "tournament", "group_training")
+      schedule: null                  // Registration hours from the API (see readSchedule), once loaded
     });
     const lastUpdated = ref({
       roster: null,                    // Timestamp when roster was last fetched
@@ -172,9 +124,8 @@ const RosterApp = {
      * API: New API returns { roster: [], capacity: {} } - capacity included, no separate /capacity call needed
      */
     const fetchRoster = async () => {
-      // Skip API call if roster is closed by schedule (unless DEV_OVERRIDE is enabled)
-      // Check shouldShowClosedMessage to determine if roster is closed by schedule
-      if (shouldShowClosedMessage.value) {
+      // REGISTRATION_CLOSED hides the roster whatever the API says
+      if (registrationClosed && !devOverride) {
         loading.value = false;
         players.value = [];
         return;
@@ -253,17 +204,13 @@ const RosterApp = {
             waitlistCount: Number(data.capacity.waitlist_count || 0),
             eventOpen: !!data.capacity.event_open,
             eventDate: data.capacity.event_date || null,
-            eventType: data.capacity.event_type || null
+            eventType: data.capacity.event_type || null,
+            schedule: readSchedule(data.capacity)
           };
 
           capacity.value = capacityData;
           lastUpdated.value.capacity = now;
 
-          // Cache event metadata separately (long TTL since event date never changes)
-          // This cache is shared with the registration page to avoid unnecessary API calls
-          if (data.capacity.event_date || data.capacity.event_type) {
-            setEventMetadataCache(data.capacity.event_date, data.capacity.event_type);
-          }
         } else {
           // If capacity not included (should not happen with new API), continue without capacity
         }
@@ -285,6 +232,12 @@ const RosterApp = {
 
         lastUpdated.value.roster = now;
       } catch (err) {
+        // No event has been created yet
+        if (err.response?.status === 404) {
+          capacity.value.schedule = readSchedule({});
+          return;
+        }
+
         // On error, try to use cached data as fallback (even if expired)
         const cachedResult = getCachedData(CACHE_KEYS.ROSTER, CACHE_TTL.ROSTER * 2); // Allow stale cache on error
         if (cachedResult && cachedResult.data) {
@@ -685,33 +638,9 @@ const RosterApp = {
     });
 
     /**
-     * Computed: Check if today's date is after the event date
-     * Returns true if event date exists and today is after it
-     */
-    const isAfterEventDate = computed(() => {
-      if (!capacity.value.eventDate) return false;
-
-      try {
-        const now = new Date();
-        const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-        const eventDate = new Date(capacity.value.eventDate + 'T00:00:00');
-
-        // Compare dates (ignore time, just compare dates)
-        const today = new Date(pstNow.getFullYear(), pstNow.getMonth(), pstNow.getDate());
-        const event = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate());
-
-        return today > event;
-      } catch (err) {
-        return false;
-      }
-    });
-
-    /**
      * Computed: Determine if we should show the closed message instead of roster
-     * Roster is ONLY open from opening day at opening time through closing day end of day
-     * AND if REGISTRATION_CLOSED = false
-     * DEV_OVERRIDE = true unlocks the roster (bypasses all constraints)
-     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
+     * The roster is shown from when registration opens until the end of the day it closes
+     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > the schedule from the API
      */
     const shouldShowClosedMessage = computed(() => {
       // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
@@ -721,29 +650,12 @@ const RosterApp = {
       // If REGISTRATION_CLOSED is true, show closed message
       if (registrationClosed) return true;
 
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-
-      // Opening day: show roster only at or after opening time
-      if (dayOfWeek === openingDay) {
-        const pastOpeningTime = hours > openingHour || (hours === openingHour && minutes >= openingMinute);
-        return !pastOpeningTime;
-      }
-
-      // Days strictly between opening day and closing day (inclusive): show roster
-      if (openingDay < closingDay) {
-        if (dayOfWeek > openingDay && dayOfWeek <= closingDay) return false;
-      } else {
-        // Handles week wrap-around (e.g., Friday to Wednesday)
-        if (dayOfWeek > openingDay || dayOfWeek <= closingDay) return false;
-      }
-
-      // All other days (before opening or after closing): show closed message
-      return true;
+      // Until the API answers, show the loading or error message instead
+      return !!capacity.value.schedule && !isRosterVisible(capacity.value.schedule);
     });
+
+    // An API without a schedule only reports whether the event is open
+    const isRegistrationOpen = computed(() => capacity.value.schedule?.registrationOpen ?? capacity.value.eventOpen);
 
     /**
      * Computed: Closed message text (same as registration page)
@@ -773,6 +685,7 @@ const RosterApp = {
       eventDayOfWeek,
       nextUpdateText,
       shouldShowClosedMessage,
+      isRegistrationOpen,
       closedMessage,
       sortBy,
       getSortClass,
@@ -786,7 +699,7 @@ const RosterApp = {
     <div class="roster-container container_12">
       <a href="../registration/" class="back-link">← Back to Round Robin Registration</a>
       <h3>Round Robin Registered Players</h3>
-      <p v-if="formattedEventDate && capacity.eventOpen && !shouldShowClosedMessage" class="event-date">For {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
+      <p v-if="formattedEventDate && isRegistrationOpen && !shouldShowClosedMessage" class="event-date">For {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
 
       <!-- Show closed message if event is closed and today is after event date -->
       <div v-if="shouldShowClosedMessage" class="status-banner status-closed">
@@ -814,8 +727,8 @@ const RosterApp = {
         <div v-else class="roster-table-container">
         <p class="player-count">
           <span class="player-count-left">
-            <span v-if="!capacity.eventOpen && capacity.playerCap > 0" class="event-closed-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Registration closed</span>
-            <span v-else-if="!capacity.eventOpen">{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered • Registration closed</span>
+            <span v-if="!isRegistrationOpen && capacity.playerCap > 0" class="event-closed-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Registration closed</span>
+            <span v-else-if="!isRegistrationOpen">{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered • Registration closed</span>
             <span v-else-if="capacity.isAtCapacity" class="capacity-full-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Full</span>
             <span v-else-if="capacity.playerCap > 0">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • {{ spotsRemaining }} spot{{ spotsRemaining !== 1 ? 's' : '' }} remaining</span>
             <span v-else>{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered</span>

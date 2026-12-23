@@ -1,5 +1,5 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, readSchedule, serverNow, isRosterVisible, formatClubTime
 
 const { createApp, ref, computed, onMounted, watch } = Vue;
 
@@ -7,7 +7,6 @@ const { createApp, ref, computed, onMounted, watch } = Vue;
 const RegistrationStatus = {
   props: {
     isOpen: Boolean,
-    closingTime: String,
     nextOpening: String,
     devMode: Boolean,
     registrationClosed: Boolean  // If true, registration is manually closed
@@ -21,10 +20,9 @@ const RegistrationStatus = {
         🔴 Registration is CLOSED
       </div>
       <div class="status-details">
-        <span v-if="isOpen && !devMode">Closes {{ closingTime }}</span>
-        <span v-else-if="isOpen && devMode">Developer override active</span>
+        <span v-if="isOpen && devMode">Developer override active</span>
         <span v-else-if="registrationClosed">Registration is currently closed. Please review this month's schedule on our homepage.</span>
-        <span v-else>Next opening: {{ nextOpening }}</span>
+        <span v-else-if="!isOpen">Next opening: {{ nextOpening }}</span>
       </div>
     </div>
   `,
@@ -109,8 +107,6 @@ const CapacityBanner = {
 
 const PHONE_HISTORY_KEY = 'bttc_phone_history';
 const MAX_HISTORY_ITEMS = 10;
-const EVENT_METADATA_CACHE_KEY = 'bttc_event_metadata';
-const EVENT_METADATA_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours (event date never changes)
 const ROSTER_CACHE_KEY = 'bttc_roster_cache'; // Same cache key as roster-vue.js
 const PHONE_COOKIE_KEY = 'bttc_signed_in_phone'; // Cookie key for storing signed-in phone number
 
@@ -121,41 +117,6 @@ const getPhoneHistory = () => {
   } catch (err) {
     // localStorage unavailable or corrupted JSON, return empty array
     return [];
-  }
-};
-
-// Cache for event metadata (event_date, event_type)
-const getEventMetadataCache = () => {
-  try {
-    const cached = sessionStorage.getItem(EVENT_METADATA_CACHE_KEY);
-    if (!cached) return null;
-    
-    const { data, timestamp } = JSON.parse(cached);
-    const now = Date.now();
-    const age = now - timestamp;
-    
-    // Check if cache is still valid (24 hours TTL)
-    if (age < EVENT_METADATA_CACHE_TTL) {
-      return data;
-    }
-    
-    // Cache expired, remove it
-    sessionStorage.removeItem(EVENT_METADATA_CACHE_KEY);
-    return null;
-  } catch (err) {
-    return null;
-  }
-};
-
-const setEventMetadataCache = (eventDate, eventType) => {
-  try {
-    const cacheEntry = {
-      data: { eventDate, eventType },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(EVENT_METADATA_CACHE_KEY, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
   }
 };
 
@@ -657,7 +618,8 @@ const RegistrationDialog = {
     capacity: Object, // Capacity info to determine if full
     successMessage: String,  // Success message to display inline
     errorMessage: String,    // Error message to display inline
-    onWaitlist: Boolean      // True when the success was a waitlist join (waitlisted players must not pay)
+    registeredStatus: String, // Status of the new registration. Only pending players are asked to pay
+    submitting: Boolean      // True while the registration is being sent
   },
   emits: ['close', 'confirm'],
   setup(props, { emit }) {
@@ -705,6 +667,7 @@ const RegistrationDialog = {
     };
 
     const handleClose = () => {
+      if (props.submitting) return;  // Wait for the result
       paymentMethod.value = 'zelle_venmo';
       comments.value = '';
       waiverAccepted.value = false;
@@ -758,7 +721,8 @@ const RegistrationDialog = {
             <div class="success-next-steps">
               Please confirm your name appears in the "Round Robin Registered Players" list.
             </div>
-            <div v-if="!onWaitlist" class="success-payment">
+            <div v-if="registeredStatus === 'confirmed'" class="success-payment">Your spot is confirmed. No payment is needed.</div>
+            <div v-else-if="registeredStatus === 'pending'" class="success-payment">
               <span class="success-payment-label">Pay now to confirm your spot:</span>
               <payment-info />
             </div>
@@ -839,16 +803,16 @@ const RegistrationDialog = {
         </div>
 
         <div class="dialog-buttons">
-          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-cancel" @click="handleClose">Cancel</button>
+          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-cancel" :disabled="submitting" @click="handleClose">Cancel</button>
           <button 
             v-if="!successMessage"
             type="button" 
             class="dialog-btn dialog-btn-ok" 
-            :disabled="!waiverAccepted"
-            :class="{ 'dialog-btn-disabled': !waiverAccepted }"
+            :disabled="!waiverAccepted || submitting"
+            :class="{ 'dialog-btn-disabled': !waiverAccepted || submitting }"
             @click.stop="handleConfirm"
           >
-            {{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
+            {{ submitting ? 'Sending...' : capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
           </button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
@@ -865,7 +829,8 @@ const UnregistrationDialog = {
     show: Boolean,    // Controls dialog visibility
     player: Object,   // Player object being unregistered
     successMessage: String,  // Success message to display inline
-    errorMessage: String     // Error message to display inline
+    errorMessage: String,    // Error message to display inline
+    submitting: Boolean      // True while the unregistration is being sent
   },
   emits: ['close', 'confirm'],
   setup(props, { emit }) {
@@ -889,6 +854,7 @@ const UnregistrationDialog = {
     };
 
     const handleClose = () => {
+      if (props.submitting) return;  // Wait for the result
       comments.value = '';
       emit('close');
     };
@@ -946,8 +912,8 @@ const UnregistrationDialog = {
         </div>
 
         <div class="dialog-buttons">
-          <button v-if="!successMessage" class="dialog-btn dialog-btn-cancel" @click="handleClose">Cancel</button>
-          <button v-if="!successMessage" class="dialog-btn dialog-btn-ok" @click="handleConfirm">Unregister</button>
+          <button v-if="!successMessage" class="dialog-btn dialog-btn-cancel" :disabled="submitting" @click="handleClose">Cancel</button>
+          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-ok" :disabled="submitting" :class="{ 'dialog-btn-disabled': submitting }" @click="handleConfirm">{{ submitting ? 'Sending...' : 'Unregister' }}</button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
       </div>
@@ -970,15 +936,11 @@ const RegistrationApp = {
     console.log('DEV_OVERRIDE mode:', devOverride ? 'ENABLED' : 'DISABLED');
     console.log('REGISTRATION_CLOSED mode:', registrationClosed ? 'ENABLED' : 'DISABLED');
     
-    // Opening configuration (default: Thursday at 21:00)
+    // Usual opening time, to announce the next opening before its event exists.
+    // Whether registration is open comes from the API.
     const openingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_DAY : 4;  // Thursday = 4
     const openingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_HOUR : 21;  // 21:00 (9 PM)
     const openingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_MINUTE : 0;
-    
-    // Closing configuration (default: Friday at 18:00)
-    const closingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_DAY : 5;  // Friday = 5
-    const closingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_HOUR : 18;  // 18:00 (6 PM)
-    const closingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_MINUTE : 0;
     
     const timezone = typeof ENV !== 'undefined' ? ENV.TIMEZONE : 'America/Los_Angeles';
     const defaultPlayerCap = typeof ENV !== 'undefined' ? ENV.DEFAULT_PLAYER_CAP : 64;
@@ -989,7 +951,12 @@ const RegistrationApp = {
     // Application state
     const players = ref([]);                    // Players found by phone number
     const signedInPhone = ref('');              // Phone number those players were found with
-    const registrationOpen = ref(false);        // Whether registration is currently open
+    const schedule = ref(null);                 // Registration hours from the API (see readSchedule)
+    const statusError = ref('');                // Why the registration status could not be loaded
+    const registrationOpen = computed(() => {   // Priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API
+      if (devOverride) return true;
+      return !registrationClosed && !!schedule.value?.registrationOpen;
+    });
     const capacity = ref({
       isAtCapacity: false,                       // Whether event is at capacity
       confirmedCount: 0,                        // Number of confirmed registrations
@@ -1006,7 +973,8 @@ const RegistrationApp = {
     const currentRegistrationData = ref(null);  // Player being registered (for dialog)
     const currentUnregistrationData = ref(null); // Player being unregistered (for dialog)
     const registrationSuccessMessage = ref('');  // Success message for registration dialog
-    const registrationSuccessOnWaitlist = ref(false); // True when that success was a waitlist join
+    const registrationSuccessStatus = ref('');   // Status the API gave that registration: pending, confirmed or waitlist
+    const isSubmitting = ref(false);             // True while a registration or unregistration is being sent
     const registrationErrorMessage = ref('');    // Error message for registration dialog
     const unregistrationSuccessMessage = ref(''); // Success message for unregistration dialog
     const unregistrationErrorMessage = ref('');   // Error message for unregistration dialog
@@ -1069,39 +1037,10 @@ const RegistrationApp = {
       }
     });
     
-    /**
-     * Computed: Whether to show the roster section
-     * Roster is ONLY open from the opening day at opening time through the end of the closing day
-     * AND if REGISTRATION_CLOSED = false
-     * DEV_OVERRIDE = true unlocks the roster (bypasses all constraints)
-     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-     */
+    // DEV_OVERRIDE shows the roster link at any time, and REGISTRATION_CLOSED hides it
     const showRosterSection = computed(() => {
-      // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-      if (devOverride) return true;  // DEV_OVERRIDE unlocks roster
-      if (registrationClosed) return false;  // REGISTRATION_CLOSED hides roster
-
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-      
-      // Opening day: show only at or after opening time
-      if (dayOfWeek === openingDay) {
-        return hours > openingHour || (hours === openingHour && minutes >= openingMinute);
-      }
-      
-      // Days strictly between opening day and closing day (inclusive): always show
-      if (openingDay < closingDay) {
-        if (dayOfWeek > openingDay && dayOfWeek <= closingDay) return true;
-      } else {
-        // Handles week wrap-around (e.g., Friday to Wednesday)
-        if (dayOfWeek > openingDay || dayOfWeek <= closingDay) return true;
-      }
-      
-      // All other days (before opening or after closing): hide
-      return false;
+      if (devOverride) return true;
+      return !registrationClosed && isRosterVisible(schedule.value);
     });
     
     /**
@@ -1122,44 +1061,12 @@ const RegistrationApp = {
       }).split(' ').pop();
     };
 
-    // Closing time: Shows closing day and time (default: Friday 6:00 PM)
-    const closingTime = computed(() => {
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay();
-      
-      // Calculate the current or next closing day
-      let closingDate = new Date(pstNow);
-      const daysUntilClosingDay = (closingDay - dayOfWeek + 7) % 7;
-      
-      // If it's the closing day but past closing time, use next week's closing day
-      if (daysUntilClosingDay === 0 && (pstNow.getHours() > closingHour || (pstNow.getHours() === closingHour && pstNow.getMinutes() >= closingMinute))) {
-        // Past closing time, use next week's closing day
-        closingDate.setDate(closingDate.getDate() + 7);
-      } else {
-        closingDate.setDate(closingDate.getDate() + daysUntilClosingDay);
+    // Next opening: from the API while its event is still ahead, else the usual weekly time
+    const nextOpening = computed(() => {
+      const now = new Date(serverNow(schedule.value));
+      if (schedule.value?.opensAt > now) {
+        return formatClubTime(schedule.value.opensAt);
       }
-      
-      closingDate.setHours(closingHour, closingMinute, 0, 0);
-
-      // closingDate already holds club-local wall-clock time (it was derived
-      // from pstNow), so passing timeZone here would apply the offset twice.
-      const formatted = closingDate.toLocaleString("en-US", {
-        weekday: 'long',
-        hour: 'numeric',
-        minute: '2-digit'
-      });
-      return `${formatted} ${timezoneAbbreviation(closingDate)}`;
-    });
-
-    // Next opening: Shows next opening day and time (default: Thursday at 9:00 PM)
-    const nextOpening = ref('Calculating...');
-
-    /**
-     * Calculates the next opening date
-     */
-    const calculateNextOpening = () => {
-      const now = new Date();
       const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
       const dayOfWeek = pstNow.getDay();
       const hours = pstNow.getHours();
@@ -1193,73 +1100,15 @@ const RegistrationApp = {
         hour: 'numeric',
         minute: '2-digit'
       });
-      nextOpening.value = `${formatted} ${timezoneAbbreviation(nextOpeningDate)}`;
-    };
+      return `${formatted} ${timezoneAbbreviation(nextOpeningDate)}`;
+    });
 
     // Methods
-    const isRegistrationOpen = () => {
-      // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-      if (devOverride) return true;
-      if (registrationClosed) return false;
-
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-
-      // Check if we're on the opening day
-      if (dayOfWeek === openingDay) {
-        // Opening day: check if we're past opening time
-        if (hours > openingHour || (hours === openingHour && minutes >= openingMinute)) {
-          // Past opening time on opening day → OPEN
-          return true;
-        }
-        // Before opening time on opening day → CLOSED
-        return false;
-      }
-      
-      // Check if we're on the closing day
-      if (dayOfWeek === closingDay) {
-        // Closing day: check if we're before closing time
-        if (hours < closingHour || (hours === closingHour && minutes < closingMinute)) {
-          // Before closing time on closing day → OPEN
-          return true;
-        }
-        // At or after closing time on closing day → CLOSED
-        return false;
-      }
-      
-      // Check if we're between opening day and closing day
-      // Handle week wrap-around (e.g., opening on Wednesday, closing on Friday)
-      let isBetweenDays;
-      if (openingDay < closingDay) {
-        // Opening and closing are in the same week (e.g., Wed to Fri)
-        isBetweenDays = dayOfWeek > openingDay && dayOfWeek < closingDay;
-      } else {
-        // Opening and closing wrap around the week (e.g., Fri to Wed)
-        isBetweenDays = dayOfWeek > openingDay || dayOfWeek < closingDay;
-      }
-      
-      if (isBetweenDays) {
-        // We're between opening and closing days → OPEN
-        return true;
-      }
-      
-      // Otherwise, we're outside the registration window → CLOSED
-      return false;
-    };
-
-    const checkRegistrationStatus = () => {
-      registrationOpen.value = isRegistrationOpen();
-    };
-
     // NOTE: Capacity is now included in all API responses (search, register, unregister)
     // No need for separate /rr/capacity calls anymore
 
     /**
      * Helper function to update capacity state from API response
-     * Also caches event metadata (event_date, event_type) for future use
      */
     const updateCapacityFromResponse = (capacityData) => {
       if (!capacityData) return;
@@ -1276,12 +1125,8 @@ const RegistrationApp = {
       };
       
       capacity.value = updatedCapacity;
+      schedule.value = readSchedule(capacityData);
       capacityLastUpdated.value = Date.now();
-      
-      // Cache event metadata separately (long TTL since event date never changes)
-      if (capacityData.event_date || capacityData.event_type) {
-        setEventMetadataCache(capacityData.event_date, capacityData.event_type);
-      }
       
       // Clear any previous capacity errors on success
       if (error.value && error.value.includes('capacity')) {
@@ -1290,39 +1135,25 @@ const RegistrationApp = {
     };
 
     /**
-     * Fetches event metadata (event_date, event_type) from cache or API
-     * Called on mount to display event date without waiting for user action
-     * Uses the capacity endpoint for lightweight fetch (no roster data needed)
+     * Asks the API whether registration is open, and for the event date and capacity
      */
-    const fetchEventMetadata = async () => {
-      // Check cache first
-      const cached = getEventMetadataCache();
-      if (cached) {
-        capacity.value.eventDate = cached.eventDate;
-        capacity.value.eventType = cached.eventType;
-        return;
-      }
-      
-      // Not cached, fetch from API (use capacity endpoint - lightweight, just event metadata)
+    const loadStatus = async () => {
+      statusError.value = '';
       try {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/rr/capacity`;
-        
-        const fetchOptions = getFetchOptions({
+        const response = await fetch(`${apiUrl}/rr/capacity`, getFetchOptions({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({})
-        });
-        const response = await fetch(url, fetchOptions);
-        const data = await handleApiResponse(response);
-        
-        // Capacity endpoint returns capacity data directly
-        if (data) {
-          updateCapacityFromResponse(data);
-        }
+        }));
+        updateCapacityFromResponse(await handleApiResponse(response));
       } catch (err) {
-        // Silently fail - event date is nice-to-have, not critical
-        // User will see it after performing a lookup
+        if (err.response?.status === 404) {
+          // No event has been created yet
+          schedule.value = readSchedule({});
+        } else {
+          statusError.value = getErrorMessage(err, 'checking the registration status');
+        }
       }
     };
 
@@ -1382,7 +1213,7 @@ const RegistrationApp = {
 
       // Clear dialog messages from previous interactions
       registrationSuccessMessage.value = '';
-      registrationSuccessOnWaitlist.value = false;
+      registrationSuccessStatus.value = '';
       registrationErrorMessage.value = '';
 
       currentRegistrationData.value = { player, index };
@@ -1410,6 +1241,7 @@ const RegistrationApp = {
     };
 
     const confirmRegistration = async (data) => {
+      if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentRegistrationData.value) {
         registrationErrorMessage.value = 'Error: No player data found. Please close this dialog and try looking up your player again.';
         return;
@@ -1419,9 +1251,10 @@ const RegistrationApp = {
       
       // Clear any previous messages
       registrationSuccessMessage.value = '';
-      registrationSuccessOnWaitlist.value = false;
+      registrationSuccessStatus.value = '';
       registrationErrorMessage.value = '';
       
+      isSubmitting.value = true;
       try {
         const payload = {
           bttc_id: player.bttc_id,
@@ -1451,7 +1284,10 @@ const RegistrationApp = {
           // Check if player was added to waitlist
           const onWaitlist = result.on_waitlist || false;
           const waitlistPosition = result.waitlist_position || null;
-          registrationSuccessOnWaitlist.value = onWaitlist;
+          // Without a status, assume it is unpaid: showing how to pay to someone who
+          // needn't is a smaller failure than hiding it from someone who must
+          const status = onWaitlist ? 'waitlist' : (result.status || 'pending');
+          registrationSuccessStatus.value = status;
           
           if (onWaitlist) {
             // Player added to waitlist
@@ -1469,16 +1305,13 @@ const RegistrationApp = {
               players.value[index].is_registered = true;
               players.value[index].is_on_waitlist = true;
               players.value[index].waitlist_position = waitlistPosition;
-              players.value[index].status = 'waitlist';
             } else {
               // On roster: is_registered = true, is_on_waitlist = false
               players.value[index].is_registered = true;
               players.value[index].is_on_waitlist = false;
               players.value[index].waitlist_position = null;
-              // A new registration always starts unpaid, so the list row shows
-              // the payment block without waiting for a fresh lookup.
-              players.value[index].status = 'pending';
             }
+            players.value[index].status = status;
             // Clear any error fields
             players.value[index].registerError = '';
             players.value[index].unregisterError = '';
@@ -1500,10 +1333,13 @@ const RegistrationApp = {
       } catch (err) {
         const friendlyMessage = getErrorMessage(err, 'registration');
         registrationErrorMessage.value = friendlyMessage;
+      } finally {
+        isSubmitting.value = false;
       }
     };
 
     const confirmUnregistration = async (data) => {
+      if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentUnregistrationData.value) {
         unregistrationErrorMessage.value = 'Error: No player data found. Please close this dialog and try looking up your player again.';
         return;
@@ -1515,6 +1351,7 @@ const RegistrationApp = {
       unregistrationSuccessMessage.value = '';
       unregistrationErrorMessage.value = '';
       
+      isSubmitting.value = true;
       try {
         const payload = {
           bttc_id: player.bttc_id,
@@ -1565,28 +1402,13 @@ const RegistrationApp = {
       } catch (err) {
         const friendlyMessage = getErrorMessage(err, 'unregistration');
         unregistrationErrorMessage.value = friendlyMessage;
+      } finally {
+        isSubmitting.value = false;
       }
     };
 
     // Lifecycle
-    onMounted(() => {
-      checkRegistrationStatus();
-      // Calculate next opening (checks ENV to skip closed weeks)
-      calculateNextOpening();
-      // Only fetch event metadata if registration is open
-      if (registrationOpen.value) {
-        fetchEventMetadata(); // Fetch event date from cache or API
-      }
-    });
-
-    // Watch for registration status changes and recalculate next opening if needed
-    watch(registrationOpen, (isOpen) => {
-      // Recalculate next opening when registration status changes
-      // This ensures we show the correct next opening after registration closes
-      if (!isOpen) {
-        calculateNextOpening();
-      }
-    });
+    onMounted(loadStatus);
 
     return {
       players,
@@ -1598,14 +1420,17 @@ const RegistrationApp = {
       currentRegistrationData,
       currentUnregistrationData,
       registrationSuccessMessage,
-      registrationSuccessOnWaitlist,
+      registrationSuccessStatus,
+      isSubmitting,
+      schedule,
+      statusError,
+      loadStatus,
       registrationErrorMessage,
       unregistrationSuccessMessage,
       unregistrationErrorMessage,
       error,
       devOverride,
       registrationClosed,
-      closingTime,
       nextOpening,
       formattedEventDate,
       eventDayOfWeek,
@@ -1631,13 +1456,24 @@ const RegistrationApp = {
 
       <div class="page-header">
         <h2>Round Robin Registration</h2>
-        <p v-if="formattedEventDate" class="event-date">for {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
+        <p v-if="registrationOpen && formattedEventDate" class="event-date">for {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
       </div>
 
+      <div v-if="!registrationOpen && !registrationClosed && statusError" class="error-section">
+        <div class="error-content">
+          <h3 class="error-title">Registration is unavailable right now</h3>
+          <p class="error-subtitle">{{ statusError }}</p>
+          <div class="error-actions">
+            <button type="button" class="lookup-button" @click="loadStatus">Try again</button>
+          </div>
+        </div>
+      </div>
+
+      <p v-else-if="!registrationOpen && !registrationClosed && !schedule" class="status-loading">Checking whether registration is open...</p>
+
       <registration-status 
-        v-if="!registrationOpen"
+        v-else-if="!registrationOpen"
         :is-open="registrationOpen"
-        :closing-time="closingTime"
         :next-opening="nextOpening"
         :dev-mode="devOverride"
         :registration-closed="registrationClosed"
@@ -1702,7 +1538,8 @@ const RegistrationApp = {
         :capacity="capacity"
         :success-message="registrationSuccessMessage"
         :error-message="registrationErrorMessage"
-        :on-waitlist="registrationSuccessOnWaitlist"
+        :registered-status="registrationSuccessStatus"
+        :submitting="isSubmitting"
         @close="showRegistrationDialog = false"
         @confirm="confirmRegistration"
       />
@@ -1712,6 +1549,7 @@ const RegistrationApp = {
         :player="currentUnregistrationData?.player"
         :success-message="unregistrationSuccessMessage"
         :error-message="unregistrationErrorMessage"
+        :submitting="isSubmitting"
         @close="showUnregistrationDialog = false"
         @confirm="confirmUnregistration"
       />

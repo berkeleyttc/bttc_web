@@ -116,7 +116,7 @@ This file is loaded by the Vue.js applications and contains:
   - **Local with proxy**: `'/.netlify/functions/api'` (with netlify dev)
   - **Local direct**: `'http://0.0.0.0:8080'` (direct to backend)
 - `SUPPORT_PHONE`, `SUPPORT_METHOD` - Contact information
-- `REGISTRATION_OPENING_DAY`, etc. - Registration schedule
+- `REGISTRATION_OPENING_DAY`, etc. - Usual opening time, shown before the next event exists. The API decides when registration is open
 - `DEFAULT_PLAYER_CAP` - Capacity settings
 - `CACHE_TTL_ROSTER` - Caching configuration
 

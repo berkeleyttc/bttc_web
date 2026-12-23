@@ -104,6 +104,42 @@ const handleApiResponse = async (response) => {
   }
 };
 
+// ---- Registration schedule ----
+// The API decides when registration is open. Its capacity response carries the
+// opening hours and its own clock, so a wrong clock on the visitor's device
+// doesn't matter.
+
+const getClubTimezone = () => (typeof ENV !== 'undefined' && ENV.TIMEZONE) || 'America/Los_Angeles';
+
+const readSchedule = (capacityData) => ({
+  registrationOpen: !!(capacityData.registration_open ?? capacityData.event_open),
+  opensAt: Date.parse(capacityData.registration_opens_at) || null,
+  closesAt: Date.parse(capacityData.registration_closes_at) || null,
+  clockOffset: capacityData.server_time ? Date.parse(capacityData.server_time) - Date.now() : 0
+});
+
+const serverNow = (schedule) => Date.now() + (schedule?.clockOffset || 0);
+
+const formatClubTime = (time) => new Date(time).toLocaleString('en-US', {
+  timeZone: getClubTimezone(),
+  weekday: 'long',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short'
+});
+
+// The roster is shown from when registration opens until the end of the day it closes
+const isRosterVisible = (schedule) => {
+  if (!schedule) return false;
+  if (!schedule.opensAt || !schedule.closesAt) return schedule.registrationOpen;
+  const clubDate = (time) => new Date(time).toLocaleDateString('en-CA', { timeZone: getClubTimezone() });
+  const now = serverNow(schedule);
+  return now >= schedule.opensAt && clubDate(now) <= clubDate(schedule.closesAt);
+};
+
 const validatePhone = (phone) => {
   const digitsOnly = phone.replace(/\D/g, '');
   const cleaned = digitsOnly.replace(/^1/, '');

@@ -44,8 +44,8 @@ const ApprovalsPanel = {
         const data = await handleApiResponse(response);
         players.value = data.roster || [];
         waitlist.value = data.waitlist || [];
-        eventDate.value = data.event_date || '';
-        eventType.value = data.event_type || '';
+        eventDate.value = data.capacity?.event_date || '';
+        eventType.value = data.capacity?.event_type || '';
         console.log(`[ApprovalsPanel] Found ${pendingPlayers.value.length} pending players`);
       } catch (err) {
         console.error('[ApprovalsPanel] Failed to fetch players:', err);

@@ -84,6 +84,7 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
       mounted.length = 0;
       const state = vm.runInContext(name, context).setup(props, { emit });
       await Promise.all(mounted.map((run) => run()));
+      await new Promise((resolve) => setImmediate(resolve));  // let requests they did not wait for finish
       return state;
     }
   };
