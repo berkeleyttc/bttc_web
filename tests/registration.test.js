@@ -36,3 +36,29 @@ test('registering and unregistering send the phone number the player signed in w
     assert.equal(page.requests.find((r) => r.url.endsWith(route)).body.phone_number, '5105550111');
   }
 });
+
+test('the waiver is sent as its own fields, not inside the comments', async () => {
+  const { page, app } = await signedIn({ '/rr/register': () => ({ body: { success: true, capacity: OPEN_CAPACITY } }) });
+  let sent;
+  const dialog = page.component('RegistrationDialog').setup({ show: true }, { emit: (name, data) => { sent = data; } });
+  dialog.handleConfirm();
+  assert.equal(sent, undefined, 'nothing is sent until the waiver is accepted');
+
+  dialog.waiverAccepted.value = true;
+  dialog.comments.value = 'Arriving late';
+  dialog.handleConfirm();
+  app.handleRegisterPlayer(0);
+  await app.confirmRegistration(sent);
+
+  const { body } = page.requests.find((r) => r.url.endsWith('/rr/register'));
+  assert.equal(body.waiver_accepted, true);
+  assert.match(body.waiver_version, /^liability_waiver_[\w.-]+$/);
+  assert.equal(body.comments, 'Arriving late');
+});
+
+test('the waiver version the page sends is a file on the site', () => {
+  const { existsSync } = require('node:fs');
+  const page = loadPage(SCRIPTS);
+  const dialog = page.component('RegistrationDialog').setup({ show: true }, { emit() {} });
+  assert.ok(existsSync(require('node:path').join(require('./page').ROOT, 'registration', dialog.WAIVER_FILE)));
+});

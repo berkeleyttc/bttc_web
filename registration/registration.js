@@ -662,7 +662,8 @@ const RegistrationDialog = {
   emits: ['close', 'confirm'],
   setup(props, { emit }) {
     // Waiver configuration - update filename here when waiver version changes
-    const WAIVER_FILE = '../liability_waiver_2025-11-03-v1.html';
+    const WAIVER_VERSION = 'liability_waiver_2025-11-03-v1';
+    const WAIVER_FILE = `../${WAIVER_VERSION}.html`;
     
     // Get support phone from ENV
     const supportPhone = typeof ENV !== 'undefined' ? ENV.SUPPORT_PHONE : '510-926-6913';
@@ -693,16 +694,12 @@ const RegistrationDialog = {
         return;
       }
 
-      // Prepend waiver acceptance to comments
-      const waiverNote = `Waiver accepted: ${WAIVER_FILE}`;
-      const fullComments = comments.value 
-        ? `${waiverNote}. ${comments.value}`
-        : waiverNote;
-
       // Emit confirm event with form data (payment method is always zelle_venmo)
       const data = {
         paymentMethod: paymentMethod.value,
-        comments: fullComments
+        comments: comments.value,
+        waiverAccepted: waiverAccepted.value,
+        waiverVersion: WAIVER_VERSION
       };
       emit('confirm', data);
     };
@@ -1433,7 +1430,9 @@ const RegistrationApp = {
           last_name: player.last_name,
           phone_number: signedInPhone.value,  // The API checks this against the account
           payment_method: data.paymentMethod,
-          comments: data.comments  // Comments now include waiver version
+          comments: data.comments,
+          waiver_accepted: data.waiverAccepted,  // The API requires and records both
+          waiver_version: data.waiverVersion
         };
 
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
