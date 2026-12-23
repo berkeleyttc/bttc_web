@@ -132,8 +132,8 @@ h1 {
 
 /* Phones: the page fits the screen and each group scrolls sideways on its own,
    with the players' names kept in view. Styled here because published results
-   pages are never edited. */
-@media (max-width: 800px) {
+   pages are never edited. Screens only: paper can't scroll, and is as narrow. */
+@media screen and (max-width: 800px) {
 	body {
 		width: auto;
 	}
