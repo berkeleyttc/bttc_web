@@ -616,6 +616,13 @@ const RegistrationDialog = {
     const waiverAccepted = ref(false); // Waiver acceptance checkbox
     const validationError = ref('');  // Inline validation errors
 
+    // Once registered, the title follows the player's own status: whoever takes the
+    // last spot fills the event, but is not on the waitlist
+    const title = computed(() => {
+      const waitlist = props.successMessage ? props.registeredStatus === 'waitlist' : props.capacity?.isAtCapacity;
+      return waitlist ? 'Join Waitlist' : 'Complete Registration';
+    });
+
     // Prevent background scroll handler - only block scroll outside dialog
     const preventScroll = (e) => {
       // Allow scrolling inside the dialog box
@@ -678,6 +685,7 @@ const RegistrationDialog = {
     });
 
     return {
+      title,
       paymentMethod,
       comments,
       waiverAccepted,
@@ -691,7 +699,7 @@ const RegistrationDialog = {
   template: `
     <dialog v-if="show" v-modal class="dialog-overlay" aria-labelledby="registration-dialog-title" @click="handleClose" @keydown.esc.prevent="handleClose" @cancel.prevent="handleClose">
       <div class="dialog-box" @click.stop>
-        <div id="registration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>{{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Complete Registration' }}</div>
+        <div id="registration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>{{ title }}</div>
 
         <!-- Success Message -->
         <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">

@@ -58,6 +58,21 @@ test('the waiver is sent as its own fields, not inside the comments', async () =
   assert.equal(body.comments, 'Arriving late');
 });
 
+test('the registration window is titled "Join Waitlist" only for the waitlist', () => {
+  const FULL = { isAtCapacity: true };
+  const FREE = { isAtCapacity: false };
+  const titled = (props) => loadPage(SCRIPTS).component('RegistrationDialog').setup({ show: true, successMessage: '', registeredStatus: '', ...props }, { emit() {} }).title.value;
+  assert.equal(titled({ capacity: FREE }), 'Complete Registration');
+  assert.equal(titled({ capacity: FULL }), 'Join Waitlist');
+  // Taking the last spot fills the event
+  for (const registeredStatus of ['pending', 'confirmed']) {
+    assert.equal(titled({ capacity: FULL, successMessage: 'ok', registeredStatus }), 'Complete Registration');
+  }
+  assert.equal(titled({ capacity: FULL, successMessage: 'ok', registeredStatus: 'waitlist' }), 'Join Waitlist');
+  // The template must show it
+  assert.match(loadPage(SCRIPTS).component('RegistrationDialog').template, /id="registration-dialog-title"[^>]*>\{\{ title \}\}</);
+});
+
 test('the waiver version the page sends is a file on the site', () => {
   const { existsSync } = require('node:fs');
   const page = loadPage(SCRIPTS);
