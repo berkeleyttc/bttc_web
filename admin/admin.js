@@ -8,7 +8,9 @@ const ApprovalsPanel = {
     const players = ref([]);
     const waitlist = ref([]);
     const loading = ref(false);
-    const error = ref(null);
+    const error = ref(null);          // The list could not be loaded
+    const actionError = ref('');      // Confirming or promoting failed; the list stays
+    const spotsAvailable = ref(0);
     const eventDate = ref('');
     const eventType = ref('');
     const successMessage = ref('');
@@ -44,6 +46,7 @@ const ApprovalsPanel = {
         const data = await handleApiResponse(response);
         players.value = data.roster || [];
         waitlist.value = data.waitlist || [];
+        spotsAvailable.value = Number(data.capacity?.spots_available || 0);
         eventDate.value = data.capacity?.event_date || '';
         eventType.value = data.capacity?.event_type || '';
         console.log(`[ApprovalsPanel] Found ${pendingPlayers.value.length} pending players`);
@@ -60,6 +63,7 @@ const ApprovalsPanel = {
         showError('Cannot confirm player: Missing user ID');
         return;
       }
+      actionError.value = '';
       processingPlayers.value.add(player.internal_user_id);
       try {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
@@ -82,6 +86,35 @@ const ApprovalsPanel = {
         const playerName = player.full_name || `${player.first_name} ${player.last_name}`;
         showError(`Failed to confirm ${playerName}: ${err.message}`);
       } finally {
+        processingPlayers.value.delete(player.internal_user_id);
+      }
+    };
+
+    // Offered only while the roster has a free spot; the API checks again
+    const canPromote = computed(() => spotsAvailable.value > 0 && processingPlayers.value.size === 0);
+
+    const promotePlayer = async (player) => {
+      if (!canPromote.value) return;
+      const playerName = `${player.first_name} ${player.last_name}`;
+      actionError.value = '';
+      processingPlayers.value.add(player.internal_user_id);
+      try {
+        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
+        const response = await fetch(
+          `${apiUrl}/rr/waitlist/promote`,
+          getFetchOptions({
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ internal_user_id: player.internal_user_id })
+          })
+        );
+        await handleApiResponse(response);
+        showSuccess(`Moved ${playerName} from the waitlist to the roster`);
+      } catch (err) {
+        console.error('[ApprovalsPanel] Failed to promote player:', err);
+        showError(`Failed to promote ${playerName}: ${err.message}`);
+      } finally {
+        await fetchPlayers();  // Also after a failure: someone else may have taken the spot
         processingPlayers.value.delete(player.internal_user_id);
       }
     };
@@ -132,7 +165,7 @@ const ApprovalsPanel = {
       setTimeout(() => { successMessage.value = ''; }, 3000);
     };
 
-    const showError = (message) => { error.value = message; };
+    const showError = (message) => { actionError.value = message; };
 
     const isProcessing = (player) => processingPlayers.value.has(player.internal_user_id);
 
@@ -164,9 +197,9 @@ const ApprovalsPanel = {
     };
 
     return {
-      players, waitlist, loading, error, eventDate, eventType, successMessage, currentSort,
+      players, waitlist, loading, error, actionError, spotsAvailable, eventDate, eventType, successMessage, currentSort,
       pendingPlayers, playerCount, waitlistCount,
-      fetchPlayers, confirmPlayer, isProcessing,
+      fetchPlayers, confirmPlayer, canPromote, promotePlayer, isProcessing,
       formatPhone, formatStatus, formatEventDate, formatRegisteredAt,
       sortBy, getSortClass, getAriaSort
     };
@@ -189,6 +222,8 @@ const ApprovalsPanel = {
         <p><strong>Error:</strong></p>
         <p>{{ error }}</p>
       </div>
+
+      <div v-if="actionError" class="error-message" role="alert">{{ actionError }}</div>
 
       <div v-if="loading" class="loading-message">Loading pending registrations...</div>
 
@@ -246,6 +281,10 @@ const ApprovalsPanel = {
       <div v-if="!loading && !error" class="waitlist-section">
         <h4 class="waitlist-section-title">Waitlist ({{ waitlistCount }})</h4>
 
+        <p v-if="waitlistCount > 0" class="promote-hint">{{ spotsAvailable > 0
+          ? 'Open roster spots: ' + spotsAvailable
+          : 'The roster is full. A player can be promoted when a spot opens.' }}</p>
+
         <div v-if="waitlistCount === 0" class="empty-message">
           No one on the waitlist.
         </div>
@@ -260,6 +299,7 @@ const ApprovalsPanel = {
                 <th>Last Name</th>
                 <th>Rating</th>
                 <th>Phone Number</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -270,6 +310,18 @@ const ApprovalsPanel = {
                 <td>{{ player.last_name }}</td>
                 <td>{{ player.rating }}</td>
                 <td>{{ formatPhone(player.phone_number) }}</td>
+                <td>
+                  <div class="action-buttons">
+                    <button
+                      type="button"
+                      class="confirm-button promote-button"
+                      :class="{ processing: isProcessing(player) }"
+                      @click="promotePlayer(player)"
+                      :disabled="!canPromote"
+                      :aria-label="'Promote ' + player.first_name + ' ' + player.last_name"
+                    >{{ isProcessing(player) ? 'Promoting...' : 'Promote' }}</button>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>

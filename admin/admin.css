@@ -552,6 +552,11 @@
   opacity: 0.6;
 }
 
+.promote-hint {
+  margin-bottom: 1rem;
+  font-family: 'PT Sans Narrow', Arial, sans-serif;
+}
+
 .confirm-button.processing {
   background-color: #6c757d;
 }
