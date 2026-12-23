@@ -201,8 +201,7 @@ const PlayerLookup = {
       
       const validation = validatePhone(cleanedInput);
       if (!validation.valid) {
-        phoneError.value = validation.message;
-        emit('lookup-error', validation.message);
+        phoneError.value = validation.message;  // Shown below the field
         return;
       }
       
@@ -309,10 +308,7 @@ const PlayerLookup = {
               emit('player-found', data, cleanedInput);
               
             } catch (error) {
-              // On error, clear the cookie and show error
-              if (typeof deleteCookie !== 'undefined') {
-                deleteCookie(PHONE_COOKIE_KEY);
-              }
+              // Keep the saved number: the server failed, not the visitor
               const friendlyMessage = getErrorMessage(error, 'auto sign-in');
               emit('lookup-error', friendlyMessage);
             } finally {
@@ -979,6 +975,7 @@ const RegistrationApp = {
     const unregistrationSuccessMessage = ref(''); // Success message for unregistration dialog
     const unregistrationErrorMessage = ref('');   // Error message for unregistration dialog
     const error = ref('');                      // Error message to display
+    const playerNotFound = ref(false);          // True when the lookup worked, but no player has that number
 
     // Computed properties
     
@@ -1159,11 +1156,13 @@ const RegistrationApp = {
 
     const handlePlayerFound = (data, phone) => {
       signedInPhone.value = phone;
+      playerNotFound.value = false;
       // New API response structure: { players: [], capacity: {} }
       const playerList = Array.isArray(data) ? data : (data.players || []);
       
       if (data.result === "None" || playerList.length === 0) {
         error.value = 'No player found for this phone number.';
+        playerNotFound.value = true;
         players.value = [];
         return;
       }
@@ -1187,6 +1186,7 @@ const RegistrationApp = {
     };
 
     const handleLookupError = (errorMessage) => {
+      playerNotFound.value = false;
       error.value = errorMessage;
       players.value = [];
     };
@@ -1429,6 +1429,7 @@ const RegistrationApp = {
       unregistrationSuccessMessage,
       unregistrationErrorMessage,
       error,
+      playerNotFound,
       devOverride,
       registrationClosed,
       nextOpening,
@@ -1488,12 +1489,13 @@ const RegistrationApp = {
 
       <div v-if="registrationOpen && error" class="error-section">
         <div class="error-content">
-          <h3 class="error-title">Player Not Found</h3>
-          <p class="error-subtitle">
+          <h3 class="error-title">{{ playerNotFound ? 'Player Not Found' : 'Something went wrong' }}</h3>
+          <p v-if="playerNotFound" class="error-subtitle">
             If your account is already activated, confirm entered phone number and try again.
           </p>
+          <p v-else class="error-subtitle">{{ error }}</p>
           
-          <div class="error-actions">
+          <div v-if="playerNotFound" class="error-actions">
             <a href="../signup/" class="signup-button">
               <span class="signup-button-text">Activate Account (All Players)</span>
               <span class="signup-button-subtext">Activate your online player account</span>

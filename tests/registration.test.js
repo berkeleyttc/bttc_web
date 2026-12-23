@@ -129,3 +129,25 @@ test('a double click sends one request', async () => {
   assert.equal(page.requests.filter((r) => r.url.endsWith('/rr/register')).length, 1);
   assert.equal(page.requests.filter((r) => r.url.endsWith('/rr/unregister')).length, 1);
 });
+
+test('only a missing player is offered account activation', async () => {
+  const { app } = await openPage({});
+  app.handlePlayerFound({ players: [], capacity: OPEN_CAPACITY }, '5105550199');
+  assert.equal(app.playerNotFound.value, true);
+  app.handleLookupError('Server error');
+  assert.equal(app.playerNotFound.value, false);
+  assert.equal(app.error.value, 'Server error');
+  const { template } = loadPage(SCRIPTS).component('RegistrationApp');
+  assert.match(template, /v-if="playerNotFound" class="error-actions"/);
+});
+
+test('a failed automatic sign-in reports the problem and remembers the number', async () => {
+  const page = loadPage(SCRIPTS, { fetch: () => ({ status: 502, body: { error: 'unavailable' } }) });
+  page.context.document.cookie = 'bttc_signed_in_phone=5105550111';
+  const events = [];
+  await page.setup('PlayerLookup', { registrationOpen: true }, (name, data) => events.push([name, data]));
+  assert.equal(events.length, 1);
+  assert.equal(events[0][0], 'lookup-error');
+  assert.match(events[0][1], /technical difficulties/);
+  assert.match(page.context.document.cookie, /5105550111/);
+});
