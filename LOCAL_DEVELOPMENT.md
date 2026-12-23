@@ -118,7 +118,7 @@ This file is loaded by the Vue.js applications and contains:
 - `SUPPORT_PHONE`, `SUPPORT_METHOD` - Contact information
 - `REGISTRATION_OPENING_DAY`, etc. - Usual opening time, shown before the next event exists. The API decides when registration is open
 - `DEFAULT_PLAYER_CAP` - Capacity settings
-- `CACHE_TTL_ROSTER` - Caching configuration
+- `ROSTER_REFRESH_SECONDS` - How often an open roster page updates itself
 
 **Note**: This file is checked into git and deployed to production.
 

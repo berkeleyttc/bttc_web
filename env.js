@@ -36,7 +36,7 @@ const ENV = {
   FALLBACK_PLAYER_CAP: 65,
   
   // Cache Settings (Time To Live in seconds)
-  CACHE_TTL_ROSTER: 60,      // Roster cache TTL in seconds (default: 45s, range: 30-60s)
+  ROSTER_REFRESH_SECONDS: 60,  // How often an open roster page updates itself
   
   // Phone Validation
   PHONE_NUMBER_LENGTH: 10,

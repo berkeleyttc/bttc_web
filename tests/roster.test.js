@@ -37,3 +37,53 @@ test('no event yet means closed', async () => {
   const roster = await openRoster(() => ({ status: 404, body: { detail: 'Event does not exist' } }));
   assert.equal(roster.shouldShowClosedMessage.value, true);
 });
+
+// Opens the roster with a server that can change its answer
+const liveRoster = async (first) => {
+  const live = { body: first };
+  live.page = loadPage(['env.js', 'js/bttc-utils.js', 'roster/roster.js'], { fetch: () => (live.body ? { body: live.body } : { status: 502, body: {} }) });
+  live.app = await live.page.setup('RosterApp');
+  live.next = () => live.page.timers.filter((timer) => timer && !timer.repeat).at(-1);
+  return live;
+};
+const list = (names, time, open = true) => ({
+  roster: names.map((full_name) => ({ full_name, rating: 1500, status: 'pending' })),
+  capacity: capacity({ server_time: time, registration_open: open })
+});
+const NOON = '2026-12-25T12:00:00-08:00';
+
+test('an open roster page shows new players without a reload, and survives a failed update', async () => {
+  const live = await liveRoster(list(['Ann'], NOON));
+  assert.equal(live.next().delay, 60 * 1000);
+  live.body = list(['Ann', 'Bob'], NOON);
+  await live.next().run();
+  assert.equal(live.app.players.value.length, 2);
+
+  live.body = null;
+  await live.next().run();
+  assert.equal(live.app.players.value.length, 2, 'the list stays on screen');
+  assert.equal(live.app.error.value, '');
+  assert.match(live.app.nextUpdateText.value, /Could not update/);
+  assert.equal(live.next().delay, 15 * 1000);
+
+  live.body = list(['Ann', 'Bob', 'Cara'], NOON);
+  live.page.context.document.dispatchEvent({ type: 'visibilitychange' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(live.app.players.value.length, 3, 'returning to the tab updates it at once');
+});
+
+test('the roster appears at the opening time without a reload', async () => {
+  const live = await liveRoster(list([], '2026-12-24T20:59:50-08:00', false));
+  assert.equal(live.app.shouldShowClosedMessage.value, true);
+  assert.equal(live.next().delay, 10 * 1000);
+  live.body = list(['Ann'], '2026-12-24T21:00:00-08:00');
+  await live.next().run();
+  assert.equal(live.app.shouldShowClosedMessage.value, false);
+});
+
+test('no page keeps the roster in the browser, so a reload shows the latest', async () => {
+  const live = await liveRoster(list(['Ann'], NOON));
+  await live.app.fetchRoster();
+  assert.equal(live.page.requests.length, 2);
+  assert.equal(live.page.context.sessionStorage.getItem('bttc_roster_cache'), null);
+});

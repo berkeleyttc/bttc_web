@@ -134,6 +134,14 @@ const readSchedule = (capacityData) => ({
 
 const serverNow = (schedule) => Date.now() + (schedule?.clockOffset || 0);
 
+// How long a page may wait before asking the API again: until registration next
+// opens or closes, but never longer than `longest`
+const timeToNextCheck = (schedule, longest) => {
+  const now = serverNow(schedule);
+  const changes = [schedule?.opensAt, schedule?.closesAt].filter((time) => time > now).map((time) => time - now);
+  return Math.max(1000, Math.min(...changes, longest));
+};
+
 const formatClubTime = (time) => new Date(time).toLocaleString('en-US', {
   timeZone: getClubTimezone(),
   weekday: 'long',

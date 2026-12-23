@@ -107,7 +107,6 @@ const CapacityBanner = {
 
 const PHONE_HISTORY_KEY = 'bttc_phone_history';
 const MAX_HISTORY_ITEMS = 10;
-const ROSTER_CACHE_KEY = 'bttc_roster_cache'; // Same cache key as roster-vue.js
 const PHONE_COOKIE_KEY = 'bttc_signed_in_phone'; // Cookie key for storing signed-in phone number
 
 const getPhoneHistory = () => {
@@ -117,31 +116,6 @@ const getPhoneHistory = () => {
   } catch (err) {
     // localStorage unavailable or corrupted JSON, return empty array
     return [];
-  }
-};
-
-// Cache roster data (shared with roster-vue.js)
-const setRosterCache = (rosterData, capacityData) => {
-  try {
-    const cacheEntry = {
-      data: {
-        roster: rosterData,
-        capacity: capacityData
-      },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(ROSTER_CACHE_KEY, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
-  }
-};
-
-// Clear roster cache to force fresh fetch (called after registration/unregistration)
-const clearRosterCache = () => {
-  try {
-    sessionStorage.removeItem(ROSTER_CACHE_KEY);
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
   }
 };
 
@@ -1144,11 +1118,8 @@ const RegistrationApp = {
     // Checks again when registration opens or closes, by the API's clock, so the
     // page changes without a reload. In between, notices new events and changes.
     const scheduleStatusCheck = () => {
-      const now = serverNow(schedule.value);
-      const changes = [schedule.value?.opensAt, schedule.value?.closesAt].filter((time) => time > now);
-      const wait = statusError.value ? STATUS_RETRY : Math.min(...changes.map((time) => time - now), STATUS_REFRESH);
       clearTimeout(statusTimer);
-      statusTimer = setTimeout(loadStatus, Math.max(wait, 1000));
+      statusTimer = setTimeout(loadStatus, statusError.value ? STATUS_RETRY : timeToNextCheck(schedule.value, STATUS_REFRESH));
     };
 
     /**
@@ -1357,9 +1328,6 @@ const RegistrationApp = {
             updateCapacityFromResponse(result.capacity);
           }
           
-          // Clear roster cache to force fresh fetch when viewing roster
-          clearRosterCache();
-          
           error.value = '';
           // Don't close the dialog - let user see success message and click Close button
         } else {
@@ -1426,9 +1394,6 @@ const RegistrationApp = {
           if (result.capacity) {
             updateCapacityFromResponse(result.capacity);
           }
-          
-          // Clear roster cache to force fresh fetch when viewing roster
-          clearRosterCache();
           
           // Don't close the dialog - let user see success message and click Close button
         } else {
