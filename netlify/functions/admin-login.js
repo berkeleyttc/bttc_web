@@ -1,7 +1,7 @@
 /**
  * Admin sign-in.
  *
- * POST   {username, password}  sets the signed session cookie
+ * POST   {username, password}  sets the signed session cookie, and returns the tab key
  * DELETE                       signs out
  *
  * Required environment variables (there are no defaults; sign-in is refused
@@ -10,7 +10,7 @@
  * - ADMIN_PASSWORD
  * - ADMIN_SESSION_SECRET: at least 32 random characters
  *
- * The api function checks the cookie on every admin route.
+ * The api function checks both on every admin route (see ../lib/admin-session.js).
  */
 
 const {
@@ -59,7 +59,7 @@ exports.handler = async (event) => {
     return respond(401, { success: false, message: 'Invalid username or password.' });
   }
 
-  const { token, expiresAt } = createSession(config);
+  const { cookieKey, tabKey, expiresAt } = createSession(config);
   console.log('[AdminLogin] Successful login');
-  return respond(200, { success: true, message: 'Login successful.', expiresAt }, { 'Set-Cookie': sessionCookie(event, token) });
+  return respond(200, { success: true, message: 'Login successful.', expiresAt, tabKey }, { 'Set-Cookie': sessionCookie(event, cookieKey) });
 };

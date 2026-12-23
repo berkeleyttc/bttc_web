@@ -11,17 +11,19 @@ const ADMIN_ENV = {
 // A stand-in for the BTTC API that records what reaches it
 const startFakeApi = async () => {
   const requests = [];
+  const answer = { status: 200, body: '{"ok":true}' };  // Tests may change this
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       requests.push({ method: req.method, url: req.url, headers: req.headers, body });
       res.setHeader('Content-Type', 'application/json');
-      res.end('{"ok":true}');
+      res.statusCode = answer.status;
+      res.end(answer.body);
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { requests, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+  return { requests, answer, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 };
 
 const loadFunction = (name, env) => {
@@ -34,10 +36,10 @@ const loadFunction = (name, env) => {
   return require(file).handler;
 };
 
-const request = (method, route, { query, body, cookie, headers } = {}) => ({
+const request = (method, route, { query, body, session, headers } = {}) => ({
   httpMethod: method,
   path: route,
-  headers: { host: 'example.test', ...(cookie && { cookie }), ...headers },
+  headers: { host: 'example.test', ...session, ...headers },
   queryStringParameters: query || {},
   body: body === undefined ? null : JSON.stringify(body)
 });

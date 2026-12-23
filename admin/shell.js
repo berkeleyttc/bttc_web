@@ -5,8 +5,9 @@
 
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
-// The session itself is an HttpOnly cookie that the server checks on every admin
-// request. This only remembers whether to show the sign-in form after a reload.
+// The server checks an HttpOnly cookie and this tab's key (ADMIN_TAB_KEY in
+// bttc-utils.js) on every admin request. This only remembers whether to show the
+// sign-in form after a reload.
 const AUTH_EXPIRES_KEY = 'bttc_admin_expires';
 
 const AdminShell = {
@@ -60,6 +61,7 @@ const AdminShell = {
     const clearAuth = () => {
       try {
         sessionStorage.removeItem(AUTH_EXPIRES_KEY);
+        sessionStorage.removeItem(ADMIN_TAB_KEY);
       } catch (err) {
         console.error('[AdminShell] Failed to clear auth:', err);
       }
@@ -106,6 +108,7 @@ const AdminShell = {
           });
           const data = await response.json();
           if (response.ok && data.success) {
+            sessionStorage.setItem(ADMIN_TAB_KEY, data.tabKey);
             sessionStorage.setItem(AUTH_EXPIRES_KEY, data.expiresAt.toString());
             isAuthenticated.value = true;
             password.value = '';
@@ -124,6 +127,8 @@ const AdminShell = {
     const logout = () => {
       if (!isLocalDevMode.value) {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
+        // Tidies up the cookie. If this fails, clearAuth still ends the session:
+        // the cookie is no use without this tab's key
         fetch(loginUrl(apiUrl), { method: 'DELETE' }).catch(() => {});
       }
       clearAuth();

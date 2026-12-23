@@ -1,10 +1,15 @@
 /**
  * Signed admin sessions, shared by the admin-login and api functions.
  *
- * The session is "<payload>.<signature>": the payload is base64url JSON holding
- * the username and expiry, the signature is HMAC-SHA256 with ADMIN_SESSION_SECRET.
- * It travels in an HttpOnly cookie, so page scripts never see it. Changing
- * ADMIN_SESSION_SECRET signs every admin out.
+ * Signing in gives the browser two keys, and an admin request needs both:
+ * - "cookie", in an HttpOnly cookie, so page scripts never see it
+ * - "tab", which the admin page keeps for as long as its tab is open and sends in
+ *   the X-Admin-Session header. Without it, closing the tab would show the sign-in
+ *   form while the cookie still gave access, which matters on a shared computer.
+ *
+ * Each is "<payload>.<signature>": the payload is base64url JSON holding the
+ * username, expiry and which key it is, the signature is HMAC-SHA256 with
+ * ADMIN_SESSION_SECRET. Changing ADMIN_SESSION_SECRET signs every admin out.
  */
 
 const crypto = require('crypto');
@@ -34,17 +39,20 @@ const safeEqual = (a, b) => {
 
 const createSession = (config, now = Date.now()) => {
   const expiresAt = now + SESSION_SECONDS * 1000;
-  const payload = Buffer.from(JSON.stringify({ u: config.username, exp: expiresAt })).toString('base64url');
-  return { token: `${payload}.${sign(payload, config.secret)}`, expiresAt };
+  const createKey = (key) => {
+    const payload = Buffer.from(JSON.stringify({ u: config.username, exp: expiresAt, key })).toString('base64url');
+    return `${payload}.${sign(payload, config.secret)}`;
+  };
+  return { cookieKey: createKey('cookie'), tabKey: createKey('tab'), expiresAt };
 };
 
-const verifySession = (token, config, now = Date.now()) => {
+const verifyKey = (token, expectedKey, config, now = Date.now()) => {
   if (!config || typeof token !== 'string') return false;
   const parts = token.split('.');
   if (parts.length !== 2 || !safeEqual(parts[1], sign(parts[0], config.secret))) return false;
   try {
-    const { u, exp } = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
-    return u === config.username && Number.isFinite(exp) && now < exp;
+    const { u, exp, key } = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+    return key === expectedKey && u === config.username && Number.isFinite(exp) && now < exp;
   } catch {
     return false;
   }
@@ -59,7 +67,10 @@ const readCookie = (event) => {
   return null;
 };
 
-const isAdminRequest = (event) => verifySession(readCookie(event), getAdminConfig());
+const isAdminRequest = (event) => {
+  const config = getAdminConfig();
+  return verifyKey(readCookie(event), 'cookie', config) && verifyKey(event.headers?.['x-admin-session'], 'tab', config);
+};
 
 // Secure is dropped only on localhost, where there is no HTTPS
 const buildCookie = (event, value, maxAge) => {
@@ -72,5 +83,5 @@ const sessionCookie = (event, token) => buildCookie(event, token, SESSION_SECOND
 const clearedCookie = (event) => buildCookie(event, '', 0);
 
 module.exports = {
-  getAdminConfig, safeEqual, createSession, verifySession, isAdminRequest, sessionCookie, clearedCookie
+  getAdminConfig, safeEqual, createSession, isAdminRequest, sessionCookie, clearedCookie
 };

@@ -19,7 +19,7 @@ const login = (body, overrides = {}) =>
   loadFunction('admin-login', { ...env, ...overrides })(request('POST', LOGIN, { body }));
 const signIn = async () => {
   const response = await login({ username: 'test-admin', password: 'test-password' });
-  return response.headers['Set-Cookie'].split(';')[0];
+  return { cookie: response.headers['Set-Cookie'].split(';')[0], 'x-admin-session': JSON.parse(response.body).tabKey };
 };
 
 const ADMIN_CALLS = [
@@ -42,9 +42,9 @@ test('admin routes are refused without a session and never reach the API', async
 });
 
 test('admin routes work with a session', async () => {
-  const cookie = await signIn();
+  const session = await signIn();
   for (const [method, route, options] of ADMIN_CALLS) {
-    const response = await call(method, route, { ...options, cookie });
+    const response = await call(method, route, { ...options, session });
     assert.equal(response.statusCode, 200, `${method} ${route}`);
   }
   assert.equal(fake.requests.length, ADMIN_CALLS.length);
@@ -53,7 +53,7 @@ test('admin routes work with a session', async () => {
 });
 
 test('routes the site does not use are refused, even for an admin', async () => {
-  const cookie = await signIn();
+  const session = await signIn();
   const calls = [
     ['GET', '/player/db/search'], ['PUT', '/player/1'], ['DELETE', '/player/1'],
     ['POST', '/users/export'], ['POST', '/users/bulk-update'], ['GET', '/refresh/all'],
@@ -61,7 +61,7 @@ test('routes the site does not use are refused, even for an admin', async () => 
     ['GET', '//player/db/search'], ['GET', '/rr/%2e%2e/player/db/search'], ['GET', '/constructor'], ['GET', '']
   ];
   for (const [method, route] of calls) {
-    const response = await call(method, route, { cookie });
+    const response = await call(method, route, { session });
     assert.equal(response.statusCode, 404, `${method} ${route}`);
   }
   assert.equal(fake.requests.length, 0);
@@ -86,14 +86,57 @@ test('any include_id value on the roster needs a session', async () => {
 
 test('forged, altered and expired sessions are refused', async () => {
   const { createSession, getAdminConfig } = require('../netlify/lib/admin-session');
-  const good = (await signIn()).split('=')[1];
-  const expired = createSession(getAdminConfig(), Date.now() - 13 * 60 * 60 * 1000).token;
-  const [payload, signature] = good.split('.');
-  const longer = Buffer.from(JSON.stringify({ u: 'test-admin', exp: Date.now() * 2 })).toString('base64url');
-  for (const token of ['', 'x', 'a.b', payload, `${longer}.${signature}`, `${good}x`, `${good}.x`, expired]) {
-    const response = await call('GET', '/rr/registration-audit', { cookie: `bttc_admin_session=${token}` });
-    assert.equal(response.statusCode, 401, token);
+  const session = await signIn();
+  const good = { cookie: session.cookie.split('=')[1], tab: session['x-admin-session'] };
+  const expired = createSession(getAdminConfig(), Date.now() - 13 * 60 * 60 * 1000);
+  const other = createSession({ ...getAdminConfig(), username: 'someone-else' });
+  const forgeries = (token, key) => {
+    const [payload, signature] = token.split('.');
+    const longer = Buffer.from(JSON.stringify({ u: 'test-admin', exp: Date.now() * 2, key })).toString('base64url');
+    return ['', 'x', 'a.b', payload, `${longer}.${signature}`, `${token}x`, `${token}.x`];
+  };
+  const attempt = async ({ cookie, tab }) => (await call('GET', '/rr/registration-audit', {
+    session: { cookie: `bttc_admin_session=${cookie}`, 'x-admin-session': tab }
+  })).statusCode;
+
+  assert.equal(await attempt(good), 200);
+  for (const cookie of [...forgeries(good.cookie, 'cookie'), expired.cookieKey, other.cookieKey, good.tab]) {
+    assert.equal(await attempt({ ...good, cookie }), 401, `cookie ${cookie}`);
   }
+  for (const tab of [...forgeries(good.tab, 'tab'), expired.tabKey, other.tabKey, good.cookie]) {
+    assert.equal(await attempt({ ...good, tab }), 401, `tab ${tab}`);
+  }
+});
+
+test('the cookie alone gives no access, as after closing the tab', async () => {
+  const { cookie, ...tab } = await signIn();
+  assert.equal((await call('GET', '/rr/roster', { query: { include_id: 'true' }, session: { cookie } })).statusCode, 401);
+  assert.equal((await call('GET', '/rr/roster', { query: { include_id: 'true' }, session: tab })).statusCode, 401);
+});
+
+test('signing in needs both the right username and the right password, and a wrong try takes a second', async () => {
+  for (const wrong of [{ username: 'test-admin', password: 'wrong' }, { username: 'wrong', password: 'test-password' }]) {
+    const started = Date.now();
+    const response = await login(wrong);
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.headers['Set-Cookie'], undefined);
+    assert.equal(JSON.parse(response.body).tabKey, undefined);
+    assert.ok(Date.now() - started >= 950);
+  }
+});
+
+test('signing out clears the cookie', async () => {
+  const response = await loadFunction('admin-login', env)(request('DELETE', LOGIN));
+  assert.match(response.headers['Set-Cookie'], /^bttc_admin_session=; .*Max-Age=0;/);
+});
+
+test('admin routes pass on the query parameters the panels use', async () => {
+  const session = await signIn();
+  await call('GET', '/rr/registration-audit', { session, query: { event_type: 'REGISTER_PLAYER', limit: '50', other: 'x' } });
+  await call('GET', '/rr/roster', { session, query: { include_id: 'true', event_id: '7' } });
+  assert.deepEqual(fake.requests.map((r) => r.url), [
+    '/rr/registration-audit?event_type=REGISTER_PLAYER&limit=50', '/rr/roster?include_id=true&event_id=7'
+  ]);
 });
 
 test('the old default password does not work, and missing settings refuse sign-in', async () => {
@@ -110,5 +153,6 @@ test('the old default password does not work, and missing settings refuse sign-i
 test('the session cookie is hidden from scripts and never returned in the body', async () => {
   const response = await login({ username: 'test-admin', password: 'test-password' });
   assert.match(response.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Strict/);
-  assert.equal(JSON.parse(response.body).token, undefined);
+  const cookieKey = response.headers['Set-Cookie'].split(/[=;]/)[1];
+  assert.ok(cookieKey.length > 40 && !response.body.includes(cookieKey));
 });

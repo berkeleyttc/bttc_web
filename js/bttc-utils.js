@@ -54,16 +54,30 @@ const getErrorMessage = (error, context = 'operation') => {
   return `An unexpected error occurred during ${context}. Please try again or ${supportContact}.`;
 };
 
+// Where the admin page keeps its half of the session (see netlify/lib/admin-session.js).
+// sessionStorage belongs to one tab, so closing the tab ends the admin's access.
+const ADMIN_TAB_KEY = 'bttc_admin_tab_key';
+
+const getAdminTabKey = () => {
+  try {
+    return sessionStorage.getItem(ADMIN_TAB_KEY);
+  } catch {
+    return null;  // storage is blocked
+  }
+};
+
 const getFetchOptions = (options = {}) => {
   const apiKey = typeof ENV !== 'undefined' ? ENV.API_KEY : '';
+  const adminTabKey = getAdminTabKey();
   
-  if (apiKey) {
+  if (apiKey || adminTabKey) {
     const existingHeaders = options.headers || {};
     const headers = {
       ...(existingHeaders instanceof Headers 
         ? Object.fromEntries(existingHeaders.entries()) 
         : existingHeaders),
-      'X-API-Key': apiKey
+      ...(apiKey && { 'X-API-Key': apiKey }),
+      ...(adminTabKey && { 'X-Admin-Session': adminTabKey })
     };
     
     return {

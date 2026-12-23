@@ -48,3 +48,54 @@ test('a failed promotion says why and keeps the list', async () => {
   assert.equal(panel.error.value, null);
   assert.equal(panel.waitlist.value.length, 1);
 });
+
+test('confirming a payment asks for player IDs and sends the right one', async () => {
+  const page = loadPage(SCRIPTS, { fetch: () => ({ body: { roster: [{ internal_user_id: 11, full_name: 'Ann Able', status: 'pending' }] } }) });
+  const panel = await page.setup('ApprovalsPanel');
+  assert.match(page.requests[0].url, /\/rr\/roster\?include_id=true$/);
+  await panel.confirmPlayer(panel.pendingPlayers.value[0]);
+  const { url, method, body } = page.requests[1];
+  assert.match(url, /\/rr\/registration\/confirm$/);
+  assert.equal(method, 'POST');
+  assert.equal(body.internal_user_id, 11);
+});
+
+const signIn = async (answer, offline = () => false) => {
+  const page = loadPage(SCRIPTS, { fetch: () => { if (offline()) throw new TypeError('Failed to fetch'); return answer; } });
+  const shell = await page.setup('AdminShell');
+  Object.assign(shell.username, { value: 'test-admin' });
+  Object.assign(shell.password, { value: 'test-password' });
+  await shell.login();
+  return { page, shell };
+};
+const SIGNED_IN = { body: { success: true, tabKey: 'tab-key', expiresAt: Date.now() + 60_000 } };
+const sentKey = (page) => page.component('getFetchOptions')().headers?.['X-Admin-Session'];
+
+test('signing in lets the panels send this tab\'s key, and signing out removes it, even offline', async () => {
+  let offline = false;
+  const { page, shell } = await signIn(SIGNED_IN, () => offline);
+  assert.match(page.requests[0].url, /\/\.netlify\/functions\/admin-login$/);
+  assert.equal(shell.isAuthenticated.value, true);
+  assert.equal(sentKey(page), 'tab-key');
+
+  offline = true;
+  shell.logout();
+  assert.equal(shell.isAuthenticated.value, false);
+  assert.equal(sentKey(page), undefined);
+  assert.equal(page.requests.at(-1).method, 'DELETE');
+});
+
+test('a refused sign-in stays on the form', async () => {
+  const { page, shell } = await signIn({ status: 401, body: { success: false, message: 'Invalid username or password.' } });
+  assert.equal(shell.isAuthenticated.value, false);
+  assert.equal(shell.loginError.value, 'Invalid username or password.');
+  assert.equal(sentKey(page), undefined);
+});
+
+test('when the session ends, the sign-in form comes back', async () => {
+  const { page, shell } = await signIn(SIGNED_IN);
+  const refused = { ok: false, status: 401, json: async () => ({ code: 'ADMIN_LOGIN_REQUIRED', error: 'Please sign in as an admin.' }) };
+  await assert.rejects(page.component('handleApiResponse')(refused));
+  assert.equal(shell.isAuthenticated.value, false);
+  assert.match(shell.loginError.value, /session has ended/);
+});

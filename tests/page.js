@@ -39,7 +39,7 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
   const context = vm.createContext({
     ...target,
     console: { log() {}, warn() {}, error() {} },
-    URLSearchParams, Intl, Date: PageDate, Headers,
+    URLSearchParams, Intl, Date: PageDate, Headers, AbortController,
     CustomEvent: class { constructor(type) { this.type = type; } },
     alert: (message) => { throw new Error(`alert: ${message}`); },
     localStorage: createStorage(),
@@ -51,9 +51,12 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
     clearTimeout: (id) => { if (id) timers[id - 1] = null; },
     clearInterval: (id) => { if (id) timers[id - 1] = null; },
     fetch: async (url, options = {}) => {
-      const request = { url, method: options.method || 'GET', body: options.body && JSON.parse(options.body) };
+      const request = { url, method: options.method || 'GET', headers: options.headers || {}, body: options.body && JSON.parse(options.body) };
       requests.push(request);
-      const { status = 200, body = {} } = await respond(request);
+      const cancelled = new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(options.signal.reason));
+      });
+      const { status = 200, body = {} } = await Promise.race([respond(request), cancelled]);
       return { ok: status < 400, status, statusText: '', json: async () => body };
     },
     Vue: {

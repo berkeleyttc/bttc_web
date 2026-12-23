@@ -3,7 +3,7 @@
  * the browser.
  *
  * Only the routes listed below are reachable. Admin routes also need the signed
- * session cookie set by admin-login. Anything else, including new API routes, is
+ * session made by admin-login. Anything else, including new API routes, is
  * refused until it is added here on purpose.
  *
  * The Windows scoring program and the GitHub workflows call the API directly
