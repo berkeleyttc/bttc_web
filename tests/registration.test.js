@@ -151,3 +151,40 @@ test('a failed automatic sign-in reports the problem and remembers the number', 
   assert.match(events[0][1], /technical difficulties/);
   assert.match(page.context.document.cookie, /5105550111/);
 });
+
+const BEFORE_OPENING = { ...OPEN_CAPACITY, registration_open: false, server_time: '2026-12-24T20:58:00-08:00' };
+const TWO_MINUTES = 2 * 60 * 1000;
+
+test('the page opens at the opening time without a reload, by the server clock', async () => {
+  let capacity = BEFORE_OPENING;
+  // This visitor's clock is three hours slow
+  const page = loadPage(SCRIPTS, { now: () => Date.parse('2026-12-24T17:58:00-08:00'), fetch: () => ({ body: capacity }) });
+  const app = await page.setup('RegistrationApp');
+  assert.equal(app.registrationOpen.value, false);
+  const timer = page.timers.filter(Boolean).at(-1);
+  assert.equal(timer.delay, TWO_MINUTES);
+
+  capacity = { ...OPEN_CAPACITY, server_time: '2026-12-24T21:00:00-08:00' };
+  await timer.run();
+  assert.equal(app.registrationOpen.value, true);
+});
+
+test('the status is checked again every few minutes, after a failure, and on return to the tab', async () => {
+  let answer = { body: { ...BEFORE_OPENING, server_time: '2026-12-23T12:00:00-08:00' } };
+  const page = loadPage(SCRIPTS, { fetch: () => answer });
+  const app = await page.setup('RegistrationApp');
+  const lastTimer = () => page.timers.filter(Boolean).at(-1);
+  assert.equal(lastTimer().delay, 5 * 60 * 1000);
+
+  answer = { status: 503, body: {} };
+  await lastTimer().run();
+  assert.ok(app.statusError.value);
+  assert.equal(lastTimer().delay, 15 * 1000);
+  assert.equal(page.timers.filter(Boolean).length, 1, 'only one check is ever waiting');
+
+  answer = { body: OPEN_CAPACITY };
+  page.context.document.dispatchEvent({ type: 'visibilitychange' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(app.registrationOpen.value, true);
+  assert.equal(app.statusError.value, '');
+});

@@ -955,6 +955,10 @@ const RegistrationApp = {
     const signedInPhone = ref('');              // Phone number those players were found with
     const schedule = ref(null);                 // Registration hours from the API (see readSchedule)
     const statusError = ref('');                // Why the registration status could not be loaded
+    const isLoadingStatus = ref(false);         // True while asking the API for the status
+    const STATUS_REFRESH = 5 * 60 * 1000;       // Longest time between status checks
+    const STATUS_RETRY = 15 * 1000;             // Time to the next check after one failed
+    let statusTimer = null;
     const registrationOpen = computed(() => {   // Priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API
       if (devOverride) return true;
       return !registrationClosed && !!schedule.value?.registrationOpen;
@@ -1137,11 +1141,22 @@ const RegistrationApp = {
       }
     };
 
+    // Checks again when registration opens or closes, by the API's clock, so the
+    // page changes without a reload. In between, notices new events and changes.
+    const scheduleStatusCheck = () => {
+      const now = serverNow(schedule.value);
+      const changes = [schedule.value?.opensAt, schedule.value?.closesAt].filter((time) => time > now);
+      const wait = statusError.value ? STATUS_RETRY : Math.min(...changes.map((time) => time - now), STATUS_REFRESH);
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(loadStatus, Math.max(wait, 1000));
+    };
+
     /**
      * Asks the API whether registration is open, and for the event date and capacity
      */
     const loadStatus = async () => {
-      statusError.value = '';
+      if (isLoadingStatus.value) return;
+      isLoadingStatus.value = true;
       try {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
         const response = await fetch(`${apiUrl}/rr/capacity`, getFetchOptions({
@@ -1150,13 +1165,18 @@ const RegistrationApp = {
           body: JSON.stringify({})
         }));
         updateCapacityFromResponse(await handleApiResponse(response));
+        statusError.value = '';
       } catch (err) {
         if (err.response?.status === 404) {
           // No event has been created yet
           schedule.value = readSchedule({});
+          statusError.value = '';
         } else {
           statusError.value = getErrorMessage(err, 'checking the registration status');
         }
+      } finally {
+        isLoadingStatus.value = false;
+        scheduleStatusCheck();
       }
     };
 
@@ -1423,7 +1443,13 @@ const RegistrationApp = {
     };
 
     // Lifecycle
-    onMounted(loadStatus);
+    onMounted(() => {
+      loadStatus();
+      // Timers stop while a phone sleeps or the tab is in the background
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') loadStatus();
+      });
+    });
 
     return {
       players,
@@ -1439,6 +1465,7 @@ const RegistrationApp = {
       isSubmitting,
       schedule,
       statusError,
+      isLoadingStatus,
       loadStatus,
       registrationErrorMessage,
       unregistrationSuccessMessage,
@@ -1481,7 +1508,7 @@ const RegistrationApp = {
           <h3 class="error-title">Registration is unavailable right now</h3>
           <p class="error-subtitle">{{ statusError }}</p>
           <div class="error-actions">
-            <button type="button" class="lookup-button" @click="loadStatus">Try again</button>
+            <button type="button" class="lookup-button" :disabled="isLoadingStatus" @click="loadStatus">{{ isLoadingStatus ? 'Checking...' : 'Try again' }}</button>
           </div>
         </div>
       </div>
