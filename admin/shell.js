@@ -158,7 +158,7 @@ const AdminShell = {
         <div v-if="isLocalDevMode" class="dev-mode-banner">
           🔧 Local Development Mode
         </div>
-        <div v-if="loginError" class="error-message">
+        <div v-if="loginError" class="error-message" role="alert">
           {{ loginError }}
         </div>
         <div class="form-group">
@@ -193,20 +193,23 @@ const AdminShell = {
 
     <div v-else class="admin-shell">
       <div class="admin-shell-header">
-        <nav class="admin-tabs">
+        <nav class="admin-tabs" aria-label="Admin sections">
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'approvals' }"
+            :aria-current="activeTab === 'approvals' ? 'page' : undefined"
             @click="activeTab = 'approvals'"
           >Registration Approvals</button>
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'audit' }"
+            :aria-current="activeTab === 'audit' ? 'page' : undefined"
             @click="activeTab = 'audit'"
           >Audit Log</button>
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'events' }"
+            :aria-current="activeTab === 'events' ? 'page' : undefined"
             @click="activeTab = 'events'"
           >Events</button>
         </nav>

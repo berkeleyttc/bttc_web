@@ -97,12 +97,12 @@ const AuditPanel = {
 
       <div class="audit-controls">
         <div class="audit-filter-tabs">
-          <button class="filter-tab" :class="{ active: activeFilter === '' }" @click="setFilter('')">All</button>
-          <button class="filter-tab" :class="{ active: activeFilter === 'REGISTER_PLAYER' }" @click="setFilter('REGISTER_PLAYER')">Registrations</button>
-          <button class="filter-tab" :class="{ active: activeFilter === 'UNREGISTER_PLAYER' }" @click="setFilter('UNREGISTER_PLAYER')">Unregistrations</button>
+          <button class="filter-tab" :class="{ active: activeFilter === '' }" :aria-pressed="activeFilter === ''" @click="setFilter('')">All</button>
+          <button class="filter-tab" :class="{ active: activeFilter === 'REGISTER_PLAYER' }" :aria-pressed="activeFilter === 'REGISTER_PLAYER'" @click="setFilter('REGISTER_PLAYER')">Registrations</button>
+          <button class="filter-tab" :class="{ active: activeFilter === 'UNREGISTER_PLAYER' }" :aria-pressed="activeFilter === 'UNREGISTER_PLAYER'" @click="setFilter('UNREGISTER_PLAYER')">Unregistrations</button>
         </div>
         <div class="audit-actions">
-          <select class="limit-select" :value="activeLimit" @change="setLimit(Number($event.target.value))">
+          <select class="limit-select" aria-label="Number of entries" :value="activeLimit" @change="setLimit(Number($event.target.value))">
             <option v-for="opt in limitOptions" :key="opt" :value="opt">Last {{ opt }}</option>
           </select>
           <button class="refresh-button" @click="fetchAudit" :disabled="loading">
@@ -111,7 +111,7 @@ const AuditPanel = {
         </div>
       </div>
 
-      <div v-if="error" class="error-message">
+      <div v-if="error" class="error-message" role="alert">
         <p><strong>Error:</strong></p>
         <p>{{ error }}</p>
       </div>

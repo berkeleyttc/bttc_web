@@ -370,6 +370,12 @@ const RosterApp = {
      * @param {string} key - The column key (e.g., 'first_name', 'bttc_id', 'registered_at')
      * @returns {string} - CSS class name(s) for the column header
      */
+    // Tells screen readers which column the table is sorted by
+    const getAriaSort = (key) => {
+      if (currentSort.key !== key) return 'none';
+      return currentSort.direction === 'asc' ? 'ascending' : 'descending';
+    };
+
     const getSortClass = (key) => {
       // If this column is not currently being sorted, just show it's sortable
       if (currentSort.key !== key) {
@@ -689,6 +695,7 @@ const RosterApp = {
       closedMessage,
       sortBy,
       getSortClass,
+      getAriaSort,
       formatDatePST,
       fetchRoster,
       supportPhone,
@@ -715,7 +722,7 @@ const RosterApp = {
           Loading roster...
         </div>
 
-        <div v-else-if="error" class="error-message">
+        <div v-else-if="error" class="error-message" role="alert">
           <p>{{ error }}</p>
           <p>If the problem persists, please contact BTTC support at {{ supportPhone }} ({{ supportMethod }})</p>
         </div>
@@ -744,29 +751,17 @@ const RosterApp = {
         <table class="roster-table">
           <thead>
             <tr>
-              <th
-                :class="getSortClass('registered_at')"
-                @click="sortBy('registered_at')"
-              >
-                Registered At
+              <th :class="getSortClass('registered_at')" :aria-sort="getAriaSort('registered_at')">
+                <button type="button" class="sort-button" @click="sortBy('registered_at')">Registered At</button>
               </th>
-              <th
-                :class="getSortClass('full_name')"
-                @click="sortBy('full_name')"
-              >
-                Full Name
+              <th :class="getSortClass('full_name')" :aria-sort="getAriaSort('full_name')">
+                <button type="button" class="sort-button" @click="sortBy('full_name')">Full Name</button>
               </th>
-              <th
-                :class="getSortClass('rating')"
-                @click="sortBy('rating')"
-              >
-                BTTC Rating
+              <th :class="getSortClass('rating')" :aria-sort="getAriaSort('rating')">
+                <button type="button" class="sort-button" @click="sortBy('rating')">BTTC Rating</button>
               </th>
-              <th
-                :class="getSortClass('status')"
-                @click="sortBy('status')"
-              >
-                Status
+              <th :class="getSortClass('status')" :aria-sort="getAriaSort('status')">
+                <button type="button" class="sort-button" @click="sortBy('status')">Status</button>
               </th>
             </tr>
           </thead>

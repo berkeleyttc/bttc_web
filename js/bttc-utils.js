@@ -104,6 +104,20 @@ const handleApiResponse = async (response) => {
   }
 };
 
+// ---- Dialogs ----
+// Use as `v-modal` on a <dialog v-if="...">. The browser then keeps the keyboard
+// and screen readers inside it, and returns focus to where it was on closing.
+const modalDirective = {
+  mounted: (el) => el.showModal(),
+  // Focus is lost when the focused button is disabled or replaced
+  updated: (el) => {
+    if (!el.contains(document.activeElement) || document.activeElement === el) {
+      (el.querySelector('.dialog-buttons button:last-child:not(:disabled)') || el).focus();
+    }
+  },
+  beforeUnmount: (el) => el.close()
+};
+
 // ---- Registration schedule ----
 // The API decides when registration is open. Its capacity response carries the
 // opening hours and its own clock, so a wrong clock on the visitor's device

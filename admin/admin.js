@@ -122,6 +122,11 @@ const ApprovalsPanel = {
       return currentSort.direction === 'asc' ? 'sortable sorted-asc' : 'sortable sorted-desc';
     };
 
+    const getAriaSort = (key) => {
+      if (currentSort.key !== key) return 'none';
+      return currentSort.direction === 'asc' ? 'ascending' : 'descending';
+    };
+
     const showSuccess = (message) => {
       successMessage.value = message;
       setTimeout(() => { successMessage.value = ''; }, 3000);
@@ -163,7 +168,7 @@ const ApprovalsPanel = {
       pendingPlayers, playerCount, waitlistCount,
       fetchPlayers, confirmPlayer, isProcessing,
       formatPhone, formatStatus, formatEventDate, formatRegisteredAt,
-      sortBy, getSortClass
+      sortBy, getSortClass, getAriaSort
     };
   },
 
@@ -178,9 +183,9 @@ const ApprovalsPanel = {
         <span v-if="eventType"> ({{ eventType }})</span>
       </div>
 
-      <div v-if="successMessage" class="success-message">{{ successMessage }}</div>
+      <div v-if="successMessage" class="success-message" role="status">{{ successMessage }}</div>
 
-      <div v-if="error" class="error-message">
+      <div v-if="error" class="error-message" role="alert">
         <p><strong>Error:</strong></p>
         <p>{{ error }}</p>
       </div>
@@ -199,11 +204,11 @@ const ApprovalsPanel = {
         <table class="pending-table">
           <thead>
             <tr>
-              <th :class="getSortClass('registered_at')" @click="sortBy('registered_at')">Registered At</th>
-              <th :class="getSortClass('first_name')" @click="sortBy('first_name')">First Name</th>
-              <th :class="getSortClass('last_name')" @click="sortBy('last_name')">Last Name</th>
-              <th :class="getSortClass('phone_number')" @click="sortBy('phone_number')">Phone Number</th>
-              <th :class="getSortClass('status')" @click="sortBy('status')">Status</th>
+              <th :class="getSortClass('registered_at')" :aria-sort="getAriaSort('registered_at')"><button type="button" class="sort-button" @click="sortBy('registered_at')">Registered At</button></th>
+              <th :class="getSortClass('first_name')" :aria-sort="getAriaSort('first_name')"><button type="button" class="sort-button" @click="sortBy('first_name')">First Name</button></th>
+              <th :class="getSortClass('last_name')" :aria-sort="getAriaSort('last_name')"><button type="button" class="sort-button" @click="sortBy('last_name')">Last Name</button></th>
+              <th :class="getSortClass('phone_number')" :aria-sort="getAriaSort('phone_number')"><button type="button" class="sort-button" @click="sortBy('phone_number')">Phone Number</button></th>
+              <th :class="getSortClass('status')" :aria-sort="getAriaSort('status')"><button type="button" class="sort-button" @click="sortBy('status')">Status</button></th>
               <th>Action</th>
             </tr>
           </thead>
@@ -228,6 +233,7 @@ const ApprovalsPanel = {
                     class="confirm-button"
                     :class="{ processing: isProcessing(player) }"
                     @click="confirmPlayer(player)"
+                    :aria-label="'Confirm ' + player.first_name + ' ' + player.last_name"
                     :disabled="isProcessing(player)"
                   >{{ isProcessing(player) ? 'Confirming...' : 'Confirm' }}</button>
                 </div>

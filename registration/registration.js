@@ -1,7 +1,7 @@
 // BTTC Round Robin Registration
 // Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, readSchedule, serverNow, isRosterVisible, formatClubTime
 
-const { createApp, ref, computed, onMounted, watch } = Vue;
+const { createApp, ref, computed, onMounted, nextTick, watch } = Vue;
 
 
 const RegistrationStatus = {
@@ -345,7 +345,6 @@ const PlayerLookup = {
           href="#"
           class="lookup-toggle-link"
           @click.prevent="toggleCollapse"
-          aria-label="Expand search form"
         >
           🔍 Search Again
         </a>
@@ -378,6 +377,8 @@ const PlayerLookup = {
                   list="phone-history-list"
                   autocomplete="tel"
                   required 
+                  aria-describedby="phone-lookup-help"
+                  :aria-invalid="!!phoneError"
                   :disabled="isLookingUp"
                   @input="filterPhoneInput"
                 />
@@ -388,8 +389,8 @@ const PlayerLookup = {
                 </datalist>
                 <span v-if="isLookingUp" class="input-spinner"></span>
               </div>
-              <p v-if="phoneError" class="input-error-text">{{ phoneError }}</p>
-              <p v-else class="input-hint">Enter your 10-digit US phone number</p>
+              <p v-if="phoneError" id="phone-lookup-help" class="input-error-text" role="alert">{{ phoneError }}</p>
+              <p v-else id="phone-lookup-help" class="input-hint">Enter your 10-digit US phone number</p>
             </div>
             <button 
               type="submit" 
@@ -505,7 +506,7 @@ const PlayerList = {
   template: `
     <div v-if="players.length > 0" class="result">
       <div class="result-header">
-        <p class="success">Players Found</p>
+        <p class="success" role="status">Players Found</p>
         <p class="result-subtitle">Select an action below for each player</p>
       </div>
       <capacity-banner :capacity="capacity" :last-updated="capacityLastUpdated" />
@@ -545,6 +546,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn unregister-btn" 
               @click="unregisterPlayer(index)"
+              :aria-label="'Unregister: ' + player.first_name + ' ' + player.last_name"
             >
               Unregister
             </button>
@@ -571,6 +573,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn unregister-btn" 
               @click="unregisterPlayer(index)"
+              :aria-label="'Remove from Waitlist: ' + player.first_name + ' ' + player.last_name"
             >
               Remove from Waitlist
             </button>
@@ -592,6 +595,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn" 
               @click="registerPlayer(index)"
+              :aria-label="(capacity.isAtCapacity ? 'Join Waitlist: ' : 'Register: ') + player.first_name + ' ' + player.last_name"
             >
               {{ capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
             </button>
@@ -705,12 +709,12 @@ const RegistrationDialog = {
     };
   },
   template: `
-    <div v-if="show" class="dialog-overlay" @click="handleClose">
+    <dialog v-if="show" v-modal class="dialog-overlay" aria-labelledby="registration-dialog-title" @click="handleClose" @keydown.esc.prevent="handleClose" @cancel.prevent="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">{{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Complete Registration' }}</div>
+        <div id="registration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>{{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Complete Registration' }}</div>
 
         <!-- Success Message -->
-        <div v-if="successMessage" class="dialog-message dialog-message-success">
+        <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">
           <span class="message-icon">✓</span>
           <div class="message-text">
             <div>{{ successMessage }}</div>
@@ -726,13 +730,13 @@ const RegistrationDialog = {
         </div>
 
         <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error">
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
           <span class="message-icon">✗</span>
           <span class="message-text">{{ errorMessage }}</span>
         </div>
 
         <!-- Validation Error -->
-        <div v-if="validationError" class="dialog-message dialog-message-error">
+        <div v-if="validationError" class="dialog-message dialog-message-error" role="alert">
           <span class="message-icon">⚠</span>
           <span class="message-text">{{ validationError }}</span>
         </div>
@@ -775,8 +779,9 @@ const RegistrationDialog = {
           </div>
 
           <div class="comments-section">
-            <h4>Comments (optional):</h4>
+            <label for="registration-comments">Comments (optional):</label>
             <textarea 
+              id="registration-comments"
               v-model="comments"
               placeholder="Enter any comments or special requests. Let us know if you are arriving late..."
             ></textarea>
@@ -813,7 +818,7 @@ const RegistrationDialog = {
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
       </div>
-    </div>
+    </dialog>
   `,
   components: {
     PaymentInfo
@@ -880,18 +885,18 @@ const UnregistrationDialog = {
     };
   },
   template: `
-    <div v-if="show" class="dialog-overlay" @click="handleClose">
+    <dialog v-if="show" v-modal class="dialog-overlay" aria-labelledby="unregistration-dialog-title" @click="handleClose" @keydown.esc.prevent="handleClose" @cancel.prevent="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">Confirm Unregistration</div>
+        <div id="unregistration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>Confirm Unregistration</div>
 
         <!-- Success Message -->
-        <div v-if="successMessage" class="dialog-message dialog-message-success">
+        <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">
           <span class="message-icon">✓</span>
           <span class="message-text">{{ successMessage }}</span>
         </div>
 
         <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error">
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
           <span class="message-icon">✗</span>
           <span class="message-text">{{ errorMessage }}</span>
         </div>
@@ -899,8 +904,9 @@ const UnregistrationDialog = {
         <!-- Show form only if no success message -->
         <div v-if="!successMessage">
           <div class="comments-section">
-            <h4>Reason for unregistering (optional):</h4>
+            <label for="unregistration-comments">Reason for unregistering (optional):</label>
             <textarea 
+              id="unregistration-comments"
               v-model="comments"
               placeholder="Please let us know why you're unregistering..."
             ></textarea>
@@ -913,7 +919,7 @@ const UnregistrationDialog = {
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
       </div>
-    </div>
+    </dialog>
   `
 };
 
@@ -1240,6 +1246,15 @@ const RegistrationApp = {
       showUnregistrationDialog.value = true;
     };
 
+    const closeDialogs = async () => {
+      const { index } = (showRegistrationDialog.value ? currentRegistrationData : currentUnregistrationData).value;
+      showRegistrationDialog.value = false;
+      showUnregistrationDialog.value = false;
+      await nextTick();
+      // The button that opened the dialog may have been replaced by its opposite
+      document.querySelectorAll('.entry')[index]?.querySelector('button')?.focus();
+    };
+
     const confirmRegistration = async (data) => {
       if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentRegistrationData.value) {
@@ -1440,6 +1455,7 @@ const RegistrationApp = {
       handleLookupError,
       handleRegisterPlayer,
       handleUnregisterPlayer,
+      closeDialogs,
       confirmRegistration,
       confirmUnregistration,
       supportPhone,
@@ -1487,7 +1503,7 @@ const RegistrationApp = {
         @lookup-error="handleLookupError"
       />
 
-      <div v-if="registrationOpen && error" class="error-section">
+      <div v-if="registrationOpen && error" class="error-section" role="alert">
         <div class="error-content">
           <h3 class="error-title">{{ playerNotFound ? 'Player Not Found' : 'Something went wrong' }}</h3>
           <p v-if="playerNotFound" class="error-subtitle">
@@ -1542,7 +1558,7 @@ const RegistrationApp = {
         :error-message="registrationErrorMessage"
         :registered-status="registrationSuccessStatus"
         :submitting="isSubmitting"
-        @close="showRegistrationDialog = false"
+        @close="closeDialogs"
         @confirm="confirmRegistration"
       />
 
@@ -1552,7 +1568,7 @@ const RegistrationApp = {
         :success-message="unregistrationSuccessMessage"
         :error-message="unregistrationErrorMessage"
         :submitting="isSubmitting"
-        @close="showUnregistrationDialog = false"
+        @close="closeDialogs"
         @confirm="confirmUnregistration"
       />
     </div>
@@ -1568,6 +1584,8 @@ const app = createApp({
     // Don't show Vue internal errors to users - they're already handled in components
   }
 });
+
+app.directive('modal', modalDirective);
 
 // Mount the app
 app.mount('#vue-registration-app');

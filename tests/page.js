@@ -64,7 +64,7 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
       nextTick: async () => {},
       onMounted: (run) => mounted.push(run),
       onUnmounted: () => {},
-      createApp: () => ({ mount: () => {} })
+      createApp: () => ({ mount: () => {}, directive: () => {} })
     }
   });
   context.window = context;
