@@ -284,7 +284,7 @@ const PlayerLookup = {
         collapsed.value = true;
         
         // Emit results to parent component
-        emit('player-found', data);
+        emit('player-found', data, phone);
         
       } catch (error) {
         // Error: Convert to user-friendly message and notify parent
@@ -345,7 +345,7 @@ const PlayerLookup = {
               collapsed.value = true;
               
               // Emit results to parent component
-              emit('player-found', data);
+              emit('player-found', data, cleanedInput);
               
             } catch (error) {
               // On error, clear the cookie and show error
@@ -991,6 +991,7 @@ const RegistrationApp = {
     
     // Application state
     const players = ref([]);                    // Players found by phone number
+    const signedInPhone = ref('');              // Phone number those players were found with
     const registrationOpen = ref(false);        // Whether registration is currently open
     const capacity = ref({
       isAtCapacity: false,                       // Whether event is at capacity
@@ -1328,7 +1329,8 @@ const RegistrationApp = {
       }
     };
 
-    const handlePlayerFound = (data) => {
+    const handlePlayerFound = (data, phone) => {
+      signedInPhone.value = phone;
       // New API response structure: { players: [], capacity: {} }
       const playerList = Array.isArray(data) ? data : (data.players || []);
       
@@ -1429,6 +1431,7 @@ const RegistrationApp = {
           internal_user_id: parseInt(player.internal_user_id),
           first_name: player.first_name,
           last_name: player.last_name,
+          phone_number: signedInPhone.value,  // The API checks this against the account
           payment_method: data.paymentMethod,
           comments: data.comments  // Comments now include waiver version
         };
@@ -1519,6 +1522,7 @@ const RegistrationApp = {
           internal_user_id: parseInt(player.internal_user_id),
           first_name: player.first_name,
           last_name: player.last_name,
+          phone_number: signedInPhone.value,  // The API checks this against the account
           comments: data.comments
         };
 
