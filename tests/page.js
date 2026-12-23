@@ -75,7 +75,8 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
     vm.runInContext(source, context, { filename: file });
   }
-  Object.assign(vm.runInContext('ENV', context), env);
+  // The club's own on/off switch must not decide whether the tests pass
+  Object.assign(vm.runInContext('ENV', context), { REGISTRATION_CLOSED: false }, env);
 
   return {
     requests,
