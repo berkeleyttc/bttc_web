@@ -1,5 +1,5 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, readSchedule, serverNow, isRosterVisible, formatClubTime
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, startRequest, readSchedule, serverNow, isRosterVisible, formatClubTime
 
 const { createApp, ref, computed, onMounted, nextTick, watch } = Vue;
 
@@ -38,12 +38,19 @@ const CapacityBanner = {
     capacity: Object,
     lastUpdated: Number  // Timestamp in milliseconds, optional
   },
+  data: () => ({ now: Date.now() }),
+  mounted() {
+    // So that "Updated ... ago" keeps counting
+    this.clock = setInterval(() => { this.now = Date.now(); }, 10 * 1000);
+  },
+  beforeUnmount() {
+    clearInterval(this.clock);
+  },
   methods: {
     formatLastUpdated(timestamp) {
       if (!timestamp) return '';
       
-      const now = Date.now();
-      const age = now - timestamp;
+      const age = Math.max(this.now, timestamp) - timestamp;
       const seconds = Math.floor(age / 1000);
       const minutes = Math.floor(seconds / 60);
       const hours = Math.floor(minutes / 60);
@@ -470,7 +477,6 @@ const PlayerList = {
     return {
       registerPlayer,
       unregisterPlayer,
-      capacityLastUpdated: props.capacityLastUpdated,  // Expose prop to template
       isEventOpen,
       canRegister,
       isPaymentConfirmed,
@@ -933,6 +939,7 @@ const RegistrationApp = {
     const STATUS_REFRESH = 5 * 60 * 1000;       // Longest time between status checks
     const STATUS_RETRY = 15 * 1000;             // Time to the next check after one failed
     let statusTimer = null;
+    let statusRequest = null;                   // The check that is running (see startRequest)
     const registrationOpen = computed(() => {   // Priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API
       if (devOverride) return true;
       return !registrationClosed && !!schedule.value?.registrationOpen;
@@ -1044,9 +1051,10 @@ const RegistrationApp = {
 
     // Next opening: from the API while its event is still ahead, else the usual weekly time
     const nextOpening = computed(() => {
-      const now = new Date(serverNow(schedule.value));
+      let now = new Date(serverNow(schedule.value));
       if (schedule.value?.opensAt > now) {
-        return formatClubTime(schedule.value.opensAt);
+        if (schedule.value.eventOpen) return formatClubTime(schedule.value.opensAt);
+        now = new Date(schedule.value.closesAt);  // Called off: the usual time after that event
       }
       const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
       const dayOfWeek = pstNow.getDay();
@@ -1123,21 +1131,27 @@ const RegistrationApp = {
     };
 
     /**
-     * Asks the API whether registration is open, and for the event date and capacity
+     * Asks the API whether registration is open, and for the event date and capacity.
+     * Replaces a check that is still running: it may be stuck.
      */
     const loadStatus = async () => {
-      if (isLoadingStatus.value) return;
+      statusRequest?.cancel();
+      const request = statusRequest = startRequest();
       isLoadingStatus.value = true;
       try {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
         const response = await fetch(`${apiUrl}/rr/capacity`, getFetchOptions({
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({})
+          body: JSON.stringify({}),
+          signal: request.signal
         }));
-        updateCapacityFromResponse(await handleApiResponse(response));
+        const capacityData = await handleApiResponse(response);
+        if (request !== statusRequest) return;
+        updateCapacityFromResponse(capacityData);
         statusError.value = '';
       } catch (err) {
+        if (request !== statusRequest) return;
         if (err.response?.status === 404) {
           // No event has been created yet
           schedule.value = readSchedule({});
@@ -1146,8 +1160,11 @@ const RegistrationApp = {
           statusError.value = getErrorMessage(err, 'checking the registration status');
         }
       } finally {
-        isLoadingStatus.value = false;
-        scheduleStatusCheck();
+        request.done();
+        if (request === statusRequest) {
+          isLoadingStatus.value = false;
+          scheduleStatusCheck();
+        }
       }
     };
 

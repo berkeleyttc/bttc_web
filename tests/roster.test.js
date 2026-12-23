@@ -39,9 +39,13 @@ test('no event yet means closed', async () => {
 });
 
 // Opens the roster with a server that can change its answer
-const liveRoster = async (first) => {
+const liveRoster = async (first, options = {}) => {
   const live = { body: first };
-  live.page = loadPage(['env.js', 'js/bttc-utils.js', 'roster/roster.js'], { fetch: () => (live.body ? { body: live.body } : { status: 502, body: {} }) });
+  live.page = loadPage(['env.js', 'js/bttc-utils.js', 'roster/roster.js'], {
+    now: () => Date.parse('2026-12-25T12:00:00-08:00'),  // fixed, so that delays are exact
+    fetch: () => (live.hangs ? new Promise(() => {}) : live.body ? { body: live.body } : { status: 502, body: {} }),
+    ...options
+  });
   live.app = await live.page.setup('RosterApp');
   live.next = () => live.page.timers.filter((timer) => timer && !timer.repeat).at(-1);
   return live;
@@ -86,4 +90,42 @@ test('no page keeps the roster in the browser, so a reload shows the latest', as
   await live.app.fetchRoster();
   assert.equal(live.page.requests.length, 2);
   assert.equal(live.page.context.sessionStorage.getItem('bttc_roster_cache'), null);
+});
+
+test('an update that never ends is given up, and coming back to the tab replaces it', async () => {
+  const live = await liveRoster(list(['Ann'], NOON));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  live.hangs = true;
+  live.next().run();
+  assert.equal(live.next().delay, 15 * 1000);
+  live.next().run();
+  await settle();
+  assert.equal(live.app.players.value.length, 1);
+  assert.match(live.app.nextUpdateText.value, /Could not update/);
+
+  live.next().run();
+  live.hangs = false;
+  live.body = list(['Ann', 'Bob'], NOON);
+  live.page.context.document.dispatchEvent({ type: 'visibilitychange' });
+  await settle();
+  assert.equal(live.app.players.value.length, 2);
+});
+
+test('the waitlist is shown, and an update keeps the order the visitor chose', async () => {
+  const people = [{ full_name: 'Ann', rating: 1200 }, { full_name: 'Bob', rating: 1800 }];
+  const live = await liveRoster({ ...list([], NOON), roster: people, waitlist: [{ full_name: 'Cara' }] });
+  const names = () => Array.from(live.app.players.value, (player) => player.full_name).join();
+  assert.equal(live.app.waitlist.value.length, 1);
+  assert.equal(names(), 'Bob,Ann');
+  live.app.sortBy('full_name');
+  const chosen = names();
+  assert.equal(chosen, 'Ann,Bob');
+  await live.next().run();
+  assert.equal(names(), chosen);
+});
+
+test('REGISTRATION_CLOSED hides the roster without asking the API', async () => {
+  const live = await liveRoster(list(['Ann'], NOON), { env: { REGISTRATION_CLOSED: true } });
+  assert.equal(live.app.players.value.length, 0);
+  assert.equal(live.page.requests.length, 0);
 });

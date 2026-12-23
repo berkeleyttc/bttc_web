@@ -1,5 +1,5 @@
 // BTTC Round Robin Roster
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, readSchedule, isRosterVisible
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, startRequest, readSchedule, isRosterVisible
 
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
@@ -47,7 +47,7 @@ const RosterApp = {
     const currentTime = ref(Date.now()); // Current time for countdown updates
     let timeIntervalId = null; // Interval ID for cleanup
     const updateFailed = ref(false);     // True when the last update failed
-    let isFetching = false;
+    let currentRequest = null;           // The update that is running (see startRequest)
     let refreshTimer = null;
 
     // NOTE: Capacity is now included in /rr/roster response
@@ -56,6 +56,7 @@ const RosterApp = {
     // Loads the roster, and keeps it up to date: every minute, when registration
     // opens or closes, and (see onMounted) when the visitor returns to the tab.
     // Nothing is saved in the browser, so a reload always shows the latest list.
+    // Replaces an update that is still running: it may be stuck.
     const fetchRoster = async () => {
       // REGISTRATION_CLOSED hides the roster whatever the API says
       if (registrationClosed && !devOverride) {
@@ -63,12 +64,13 @@ const RosterApp = {
         players.value = [];
         return;
       }
-      if (isFetching) return;
-      isFetching = true;
+      currentRequest?.cancel();
+      const request = currentRequest = startRequest();
 
       try {
-        const response = await fetch(API_URL, getFetchOptions());
+        const response = await fetch(API_URL, getFetchOptions({ signal: request.signal }));
         const data = await handleApiResponse(response);
+        if (request !== currentRequest) return;
 
         // New API response structure: { roster: [], waitlist: [], capacity: {} }
         // Handle both new format (object with roster key) and legacy format (direct array) for backward compatibility
@@ -115,6 +117,7 @@ const RosterApp = {
         error.value = '';
         updateFailed.value = false;
       } catch (err) {
+        if (request !== currentRequest) return;
         // No event has been created yet
         if (err.response?.status === 404) {
           capacity.value.schedule = readSchedule({});
@@ -127,10 +130,12 @@ const RosterApp = {
         // A list already on screen is better than none
         if (!lastUpdated.value.roster) error.value = getErrorMessage(err, 'loading roster');
       } finally {
-        loading.value = false;
-        isFetching = false;
-        clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(fetchRoster, updateFailed.value ? ROSTER_RETRY : timeToNextCheck(capacity.value.schedule, ROSTER_REFRESH));
+        request.done();
+        if (request === currentRequest) {
+          loading.value = false;
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(fetchRoster, updateFailed.value ? ROSTER_RETRY : timeToNextCheck(capacity.value.schedule, ROSTER_REFRESH));
+        }
       }
     };
 

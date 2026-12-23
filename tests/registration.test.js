@@ -188,3 +188,99 @@ test('the status is checked again every few minutes, after a failure, and on ret
   assert.equal(app.registrationOpen.value, true);
   assert.equal(app.statusError.value, '');
 });
+
+test('a status check that never ends is given up, and coming back to the tab replaces it', async () => {
+  let answer = () => ({ body: BEFORE_OPENING });
+  const page = loadPage(SCRIPTS, { now: () => Date.parse('2026-12-24T20:58:00-08:00'), fetch: () => answer() });
+  const app = await page.setup('RegistrationApp');
+  const lastTimer = () => page.timers.filter(Boolean).at(-1);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  answer = () => new Promise(() => {});  // as when a phone changes network
+  lastTimer().run();
+  assert.equal(lastTimer().delay, 15 * 1000);
+  lastTimer().run();
+  await settle();
+  assert.match(app.statusError.value, /Unable to connect/);
+  assert.equal(app.isLoadingStatus.value, false);
+
+  lastTimer().run();  // the next one hangs too, and the visitor returns
+  answer = () => ({ body: { ...OPEN_CAPACITY, server_time: '2026-12-24T21:00:00-08:00' } });
+  page.context.document.dispatchEvent({ type: 'visibilitychange' });
+  await settle();
+  assert.equal(app.registrationOpen.value, true);
+  assert.equal(app.statusError.value, '');
+  assert.equal(page.timers.filter(Boolean).length, 1, 'only one check is waiting');
+});
+
+test('an open page checks again at closing time, but never in a tight loop', async () => {
+  const delayAt = async (server_time) => {
+    const { page } = await openPage({ server_time }, { now: () => Date.parse(server_time) });
+    return page.timers.filter(Boolean).at(-1).delay;
+  };
+  assert.equal(await delayAt('2026-12-25T17:58:00-08:00'), 2 * 60 * 1000);
+  assert.equal(await delayAt('2026-12-25T17:59:59.990-08:00'), 1000);
+});
+
+test('an event that was called off is not announced as the next opening', async () => {
+  const calledOff = { registration_open: false, event_open: false, server_time: '2026-12-23T12:00:00-08:00' };
+  assert.equal((await openPage(calledOff)).app.nextOpening.value, 'Thursday, December 31, 2026 at 9:00 PM PST');
+});
+
+test('"Updated ... ago" keeps counting, from the latest numbers', () => {
+  const page = loadPage(SCRIPTS);
+  const { formatLastUpdated } = page.component('CapacityBanner').methods;
+  assert.equal(formatLastUpdated.call({ now: 100_000 }, 100_000), 'just now');
+  assert.equal(formatLastUpdated.call({ now: 340_000 }, 100_000), '4 minutes ago');
+  assert.equal(formatLastUpdated.call({ now: 90_000 }, 100_000), 'just now', 'newer than the last tick');
+  const list = page.component('PlayerList').setup({ capacityLastUpdated: 1, capacity: {} }, { emit() {} });
+  assert.equal(list.capacityLastUpdated, undefined, 'a copy made here would hide later updates');
+});
+
+for (const [action, open, message] of [
+  ['register', 'handleRegisterPlayer', 'registration'], ['unregister', 'handleUnregisterPlayer', 'unregistration']
+]) {
+  const confirm = `confirm${message[0].toUpperCase()}${message.slice(1)}`;
+  test(`a refused or failed ${action} request is shown as an error, not as done`, async () => {
+    let answer = { body: { success: false, message: 'Registration has closed', capacity: OPEN_CAPACITY } };
+    const { app } = await signedIn({ [`/rr/${action}`]: () => answer });
+    const registeredBefore = app.players.value[0].is_registered = action === 'unregister';
+    app[open](0);
+    await app[confirm]({ comments: '' });
+    assert.equal(app[`${message}ErrorMessage`].value, 'Registration has closed');
+    assert.equal(app[`${message}SuccessMessage`].value, '');
+
+    answer = { status: 500, body: {} };
+    await app[confirm]({ comments: '' });
+    assert.match(app[`${message}ErrorMessage`].value, /Server error/);
+    assert.equal(app.players.value[0].is_registered, registeredBefore);
+    assert.equal(app.isSubmitting.value, false);
+  });
+}
+
+for (const how of ['typed', 'remembered']) {
+  test(`the phone number reaches the page when it is ${how}`, async () => {
+    const page = loadPage(SCRIPTS, { fetch: () => ({ body: { players: [PLAYER], capacity: OPEN_CAPACITY } }) });
+    if (how === 'remembered') page.context.document.cookie = 'bttc_signed_in_phone=5105550111';
+    const events = [];
+    const lookup = await page.setup('PlayerLookup', { registrationOpen: true }, (...event) => events.push(event));
+    if (how === 'typed') {
+      lookup.phoneInput.value = '510-555-0111';
+      await lookup.handleSubmit({ preventDefault() {} });
+    }
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], 'player-found');
+    assert.equal(events[0][2], '5105550111');
+  });
+}
+
+test('closing a dialog returns the keyboard to the player it was about', async () => {
+  const { page, app } = await signedIn();
+  let focused = 0;
+  page.context.document.querySelectorAll = () => [{ querySelector: () => ({ focus: () => { focused += 1; } }) }];
+  app.handleRegisterPlayer(0);
+  assert.equal(app.showRegistrationDialog.value, true);
+  await app.closeDialogs();
+  assert.equal(app.showRegistrationDialog.value, false);
+  assert.equal(focused, 1);
+});

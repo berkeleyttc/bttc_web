@@ -16,6 +16,7 @@ const getErrorMessage = (error, context = 'operation') => {
   if (
     error instanceof TypeError ||
     errorName === 'TypeError' ||
+    errorName === 'AbortError' ||  // took too long (see startRequest)
     errorMessage.includes('Failed to fetch') ||
     errorMessage.includes('NetworkError') ||
     errorMessage.includes('Network request failed') ||
@@ -118,6 +119,21 @@ const handleApiResponse = async (response) => {
   }
 };
 
+// ---- Requests that keep a page up to date ----
+// fetch has no time limit. If a phone sleeps or changes network, a request may never
+// end, and a page that waits for it would stop updating until it is reloaded.
+const REQUEST_TIMEOUT = 15 * 1000;
+
+const startRequest = () => {
+  const controller = new AbortController();
+  const limit = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  return {
+    signal: controller.signal,  // pass this to fetch
+    cancel: () => controller.abort(),
+    done: () => clearTimeout(limit)
+  };
+};
+
 // ---- Dialogs ----
 // Use as `v-modal` on a <dialog v-if="...">. The browser then keeps the keyboard
 // and screen readers inside it, and returns focus to where it was on closing.
@@ -141,6 +157,7 @@ const getClubTimezone = () => (typeof ENV !== 'undefined' && ENV.TIMEZONE) || 'A
 
 const readSchedule = (capacityData) => ({
   registrationOpen: !!(capacityData.registration_open ?? capacityData.event_open),
+  eventOpen: !!capacityData.event_open,  // false when the event is over, or was called off
   opensAt: Date.parse(capacityData.registration_opens_at) || null,
   closesAt: Date.parse(capacityData.registration_closes_at) || null,
   clockOffset: capacityData.server_time ? Date.parse(capacityData.server_time) - Date.now() : 0
