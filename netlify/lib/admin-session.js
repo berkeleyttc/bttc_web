@@ -3,9 +3,9 @@
  *
  * Signing in gives the browser two keys, and an admin request needs both:
  * - "cookie", in an HttpOnly cookie, so page scripts never see it
- * - "tab", which the admin page keeps for as long as its tab is open and sends in
- *   the X-Admin-Session header. Without it, closing the tab would show the sign-in
- *   form while the cookie still gave access, which matters on a shared computer.
+ * - "tab", which the admin page keeps in memory while it is open and sends in the
+ *   X-Admin-Session header. Without it, closing the tab would show the sign-in form
+ *   while the cookie still gave access, which matters on a shared computer.
  *
  * Each is "<payload>.<signature>": the payload is base64url JSON holding the
  * username, expiry and which key it is, the signature is HMAC-SHA256 with

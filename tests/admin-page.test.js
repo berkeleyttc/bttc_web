@@ -85,6 +85,21 @@ test('signing in lets the panels send this tab\'s key, and signing out removes i
   assert.equal(page.requests.at(-1).method, 'DELETE');
 });
 
+// Browsers restore a closed tab together with its sessionStorage (Cmd+Shift+T), so
+// anything kept there would sign the next person in on a shared computer
+test('nothing about the session is stored in the browser, so a reopened tab is signed out', async () => {
+  const { page } = await signIn(SIGNED_IN);
+  assert.equal(sentKey(page), 'tab-key');
+  assert.deepEqual([...page.context.sessionStorage.keys(), ...page.context.localStorage.keys()], []);
+});
+
+test('leaving the page signs the admin out, so the Back button does not bring the panel back', async () => {
+  const { page, shell } = await signIn(SIGNED_IN);
+  page.context.dispatchEvent({ type: 'pagehide' });
+  assert.equal(shell.isAuthenticated.value, false);
+  assert.equal(sentKey(page), undefined);
+});
+
 test('a refused sign-in stays on the form', async () => {
   const { page, shell } = await signIn({ status: 401, body: { success: false, message: 'Invalid username or password.' } });
   assert.equal(shell.isAuthenticated.value, false);

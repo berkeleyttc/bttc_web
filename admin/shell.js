@@ -5,10 +5,9 @@
 
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
-// The server checks an HttpOnly cookie and this tab's key (ADMIN_TAB_KEY in
-// bttc-utils.js) on every admin request. This only remembers whether to show the
-// sign-in form after a reload.
-const AUTH_EXPIRES_KEY = 'bttc_admin_expires';
+// The server checks an HttpOnly cookie and this page's key (setAdminTabKey in
+// bttc-utils.js) on every admin request. The key is not stored anywhere, so
+// reloading or leaving the page signs the admin out.
 
 const AdminShell = {
   components: {
@@ -28,44 +27,27 @@ const AdminShell = {
     onMounted(() => {
       const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
       isLocalDevMode.value = apiUrl.includes('localhost') || apiUrl.includes('0.0.0.0') || apiUrl.includes('127.0.0.1');
-      checkAuth();
       window.addEventListener('bttc-admin-login-required', handleLoginRequired);
+      window.addEventListener('pagehide', endSession);
     });
 
     onUnmounted(() => {
       window.removeEventListener('bttc-admin-login-required', handleLoginRequired);
+      window.removeEventListener('pagehide', endSession);
     });
 
-    const handleLoginRequired = () => {
-      clearAuth();
+    // Also when leaving the page: the Back button can bring it back as it was
+    const endSession = () => {
+      setAdminTabKey(null);
       isAuthenticated.value = false;
+    };
+
+    const handleLoginRequired = () => {
+      endSession();
       loginError.value = 'Your session has ended. Please sign in again.';
     };
 
-    const checkAuth = () => {
-      try {
-        const expiresAt = parseInt(sessionStorage.getItem(AUTH_EXPIRES_KEY), 10);
-        if (Date.now() < expiresAt) {
-          isAuthenticated.value = true;
-          return;
-        }
-        clearAuth();
-      } catch (err) {
-        console.error('[AdminShell] Failed to check auth:', err);
-        clearAuth();
-      }
-    };
-
     const loginUrl = (apiUrl) => `${apiUrl.replace(/\/api$/, '')}/admin-login`;
-
-    const clearAuth = () => {
-      try {
-        sessionStorage.removeItem(AUTH_EXPIRES_KEY);
-        sessionStorage.removeItem(ADMIN_TAB_KEY);
-      } catch (err) {
-        console.error('[AdminShell] Failed to clear auth:', err);
-      }
-    };
 
     const login = async () => {
       loginError.value = '';
@@ -93,8 +75,6 @@ const AdminShell = {
           const localUsername = typeof ENV !== 'undefined' ? ENV.ADMIN_USERNAME : undefined;
           const localPassword = typeof ENV !== 'undefined' ? ENV.ADMIN_PASSWORD : undefined;
           if (localUsername && localPassword && username.value.trim() === localUsername && password.value === localPassword) {
-            const expiresAt = Date.now() + (24 * 60 * 60 * 1000);
-            sessionStorage.setItem(AUTH_EXPIRES_KEY, expiresAt.toString());
             isAuthenticated.value = true;
             password.value = '';
           } else {
@@ -108,8 +88,7 @@ const AdminShell = {
           });
           const data = await response.json();
           if (response.ok && data.success) {
-            sessionStorage.setItem(ADMIN_TAB_KEY, data.tabKey);
-            sessionStorage.setItem(AUTH_EXPIRES_KEY, data.expiresAt.toString());
+            setAdminTabKey(data.tabKey);
             isAuthenticated.value = true;
             password.value = '';
           } else {
@@ -127,12 +106,11 @@ const AdminShell = {
     const logout = () => {
       if (!isLocalDevMode.value) {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
-        // Tidies up the cookie. If this fails, clearAuth still ends the session:
-        // the cookie is no use without this tab's key
+        // Tidies up the cookie. If this fails, endSession still ends the session:
+        // the cookie is no use without this page's key
         fetch(loginUrl(apiUrl), { method: 'DELETE' }).catch(() => {});
       }
-      clearAuth();
-      isAuthenticated.value = false;
+      endSession();
       username.value = '';
       password.value = '';
       loginError.value = '';
