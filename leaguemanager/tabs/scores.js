@@ -83,11 +83,15 @@ const FAIL_ACTIONS = {
   LEASE_HELD: [],
 };
 
+/** The words a banner uses for a failed call. */
+const said = (err) => (err instanceof ApiError ? (err.remedy || err.detail || err.message) : String(err));
+
 export const ScoresTab = {
   setup() {
     const cur = ref(1);
     const flash = ref(null);
     const busy = ref(false);
+    const reloading = ref(false);      // a banner's Reload session is reading
     const banner = reactive({});
 
     // `drafts.savedScores` is the SHADOW OF WHAT THE SERVER HOLDS -- the second of the
@@ -275,7 +279,7 @@ export const ScoresTab = {
           ? ['unconfirmed', 'may not have been saved'] : ['failed', 'was not saved'];
         banner[g] = {
           title: (auto ? 'Auto-save ' + how + ' — ' : '') + 'Group ' + g + ' ' + what,
-          message: err instanceof ApiError ? (err.remedy || err.detail || err.message) : String(err),
+          message: said(err),
           actions: FAIL_ACTIONS[code] || ['Retry'],
           code,
           group: g,
@@ -291,9 +295,20 @@ export const ScoresTab = {
     async function bannerAction(action, g) {
       if (action === 'Retry') { await post(g, false); return; }
       if (action === 'Reload session') {
-        const s = await api.getSession(eventId.value);
-        if (s) { applySession(s); pickGroup(); }
-        delete banner[g];
+        const shown = banner[g];
+        shown.note = '';
+        reloading.value = true;
+        try {
+          const s = await api.getSession(eventId.value);
+          if (s) { applySession(s); pickGroup(); }
+          // Not a newer banner: an auto-submit can fail while this read is out.
+          if (banner[g] === shown) delete banner[g];
+        } catch (err) {
+          // Beside the save's failure, which still stands, and with the same buttons.
+          shown.note = said(err);
+        } finally {
+          reloading.value = false;
+        }
       }
     }
 
@@ -343,7 +358,7 @@ export const ScoresTab = {
     };
 
     return {
-      session, cur, group, rows, total, flash, busy, banner, isReadOnly,
+      session, cur, group, rows, total, flash, busy, reloading, banner, isReadOnly,
       val, bad, invalidKeys, entered, hasInvalid, state, dirty, savedComplete,
       pairsOf, key, post, bannerAction, clearGroup, clearAll,
       canSubmit, submitReason, showResults, rowFor, deltaFor,
@@ -417,10 +432,11 @@ export const ScoresTab = {
            auto-submit fires without the operator's hand on it and would eat the next
            keystroke in another group. -->
       <div class="lm-banner" v-if="banner[cur]">
-        <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}</span>
+        <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
         <span v-if="banner[cur].code" class="lm-code">{{ banner[cur].code }}</span>
         <button v-for="a in banner[cur].actions" :key="a" class="btn btn-secondary"
-                type="button" @click="bannerAction(a, banner[cur].group)">{{ a }}</button>
+                type="button" :disabled="reloading"
+                @click="bannerAction(a, banner[cur].group)">{{ a }}</button>
       </div>
 
       <!-- The staircase by ordinal: the same shape, in the same order, as the printed
