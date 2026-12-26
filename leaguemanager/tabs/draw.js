@@ -141,7 +141,8 @@ export const DrawTab = {
      *
      * **Not the same as `drawCommitted`, and that is the whole fix.** Ticket 15 Q1:
      * *"re-draw allowed until the first score"*, and `POST /rr/draw` is a full idempotent
-     * DELETE+INSERT that `409 SCORES_EXIST`s only once an `RRMatch` row exists. The tab
+     * DELETE+INSERT that `409 SCORES_EXIST`s once an `RRMatch` row exists (and
+     * `RESULTS_APPLIED`s once results are applied). The tab
      * used to disable every control on `drawCommitted`, which made that impossible from
      * the browser -- while four separate messages told the operator to do it anyway
      * (`api.js:93` RATING_MOVED, `api.js:95` ROSTER_MISMATCH, `roster.js` after a
@@ -155,6 +156,15 @@ export const DrawTab = {
 
     /** Any score at all arms the server's `SCORES_EXIST` refusal. */
     const scoresExist = computed(() => session.matches.length > 0);
+
+    /**
+     * A night is rated once: the server refuses a re-draw after results with
+     * `RESULTS_APPLIED`, even once the scores are cleared. So this outranks `scoresExist`,
+     * whose advice to clear the groups would lose the scores for nothing.
+     */
+    const APPLIED_REASON = 'Results have been applied, so the draw cannot be re-run. '
+      + 'Correct the scores on the Scores tab and run Generate Results again.';
+    const appliedReason = computed(() => (session.resultsApplied ? APPLIED_REASON : null));
 
     /** Typed but unsent scores block it too, and only this tab knows about those. */
     const unsentScores = computed(() => unsentProblem(drafts.scores, drafts.savedScores));
@@ -478,7 +488,8 @@ export const DrawTab = {
     // the first they hear of the refusal is the 409. It cannot fire on a first commit:
     // match rows reference group players, so there are none until a draw exists.
     const canCommit = computed(() => !isReadOnly.value && !busy.value && !refreshing.value && !publishBusy.value
-      && !frozen.value && !scoresExist.value && !unsentScores.value && !blocking.value.length);
+      && !frozen.value && !appliedReason.value && !scoresExist.value && !unsentScores.value
+      && !blocking.value.length);
 
     async function commit() {
       busy.value = true;
@@ -555,7 +566,7 @@ export const DrawTab = {
      * the roster having changed under it is usually the very reason for the re-draw.
      */
     function redraw() {
-      if (isReadOnly.value || scoresExist.value || unsentScores.value) return;
+      if (isReadOnly.value || appliedReason.value || scoresExist.value || unsentScores.value) return;
       const st = session.settings || {};
       if (st.table_count) tableCount.value = st.table_count;
       if (st.promotion_gap != null) promotionGap.value = st.promotion_gap;
@@ -688,7 +699,7 @@ export const DrawTab = {
       tableCount, promotionGap, solutionIndex, solutions, curated, summary,
       rows, unassigned, moveOptions, onMove, problems, blocking, canCommit,
       commit, discard, players,
-      frozen, scoresExist, unsentScores, redraw, unlocked,
+      frozen, scoresExist, appliedReason, unsentScores, redraw, unlocked,
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
@@ -701,7 +712,8 @@ export const DrawTab = {
   <div v-if="drawCommitted && !unlocked" class="lm-banner" style="margin-bottom:16px">
     <span class="lm-who">
       The draw is committed and the event is closed to public registration.
-      <template v-if="scoresExist">
+      <template v-if="appliedReason">{{ appliedReason }}</template>
+      <template v-else-if="scoresExist">
         Scores have been entered, so it can no longer be re-run — clear those groups on the
         Scores tab first.
       </template>
@@ -762,13 +774,14 @@ export const DrawTab = {
         <!-- Frozen: the one control is the way back out. -->
         <template v-if="frozen">
           <button class="btn btn-primary btn-block" style="margin-top:12px" type="button"
-                  :disabled="isReadOnly || scoresExist || !!unsentScores" @click="redraw">
+                  :disabled="isReadOnly || !!appliedReason || scoresExist || !!unsentScores" @click="redraw">
             Re-draw
           </button>
           <!-- The server's own refusal, said before it is provoked. It does not replace
                the 409: SCORES_EXIST stays the authority, and a score entered in another
                tab between this render and the click still lands there. -->
-          <p v-if="scoresExist" class="lm-reason">
+          <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
+          <p v-else-if="scoresExist" class="lm-reason">
             Scores have already been entered, so the draw cannot be re-run. Clear those
             groups on the Scores tab first.
           </p>
@@ -782,7 +795,8 @@ export const DrawTab = {
                   :disabled="!canCommit" @click="commit">
             {{ busy ? 'Committing…' : (drawCommitted ? 'Re-commit draw' : 'Commit draw') }}
           </button>
-          <p v-if="scoresExist" class="lm-reason">
+          <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
+          <p v-else-if="scoresExist" class="lm-reason">
             Scores have already been entered, so the draw cannot be re-run. Clear those
             groups on the Scores tab first.
           </p>
