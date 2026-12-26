@@ -613,8 +613,13 @@ describe('outcomeUnknown -- whether a failed write may have landed anyway', () =
     assert.equal(failed(500, 'constructor'), true);
   });
 
+  it('unknown: INTERNAL, which can follow a commit', () => {
+    assert.equal(failed(500, 'INTERNAL'), true);
+    assert.match(remedyFor('INTERNAL'), /may not have been saved/);
+    assert.doesNotMatch(remedyFor('INTERNAL'), /nothing was saved/i);
+  });
+
   it('known: the server answered and refused', () => {
-    assert.equal(failed(500, 'INTERNAL'), false);
     assert.equal(failed(503, 'DB_BUSY'), false);
     assert.equal(failed(409, 'LEASE_REQUIRED'), false);
     assert.equal(failed(401), false, 'a bad API key');

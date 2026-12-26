@@ -174,8 +174,10 @@ export const WIRE_CODES = Object.freeze({
     'That player has already signed up.' },
 
   // --- ticket 28 Q3/Q9: anywhere --------------------------------------------
+  // Unlike DB_BUSY this promises nothing: a service can fail after its commit, and the
+  // publisher raises it when GitHub did not confirm.
   INTERNAL: { status: 500, remedy:
-    'The server hit an internal error and nothing was saved. The detail is in the server log, not here.' },
+    'The server hit an internal error. If this was a change, it may not have been saved — check before trying again. The detail is in the server log, not here.' },
   DB_BUSY: { status: 503, remedy:
     'The database was busy and nothing was saved. Try again — SQLite has already waited out its five-second timeout, so this is not a retry loop.' },
 });
@@ -282,12 +284,12 @@ function noAnswer(method, auth) {
 
 /**
  * Whether a write that threw may have landed anyway. Only an answer from the server says it
- * did not: a dropped connection, `PROXY_ERROR`, a 5xx without one of the API's codes, and a
- * throw that is not an `ApiError` prove nothing.
+ * did not: a dropped connection, `PROXY_ERROR`, `INTERNAL`, a 5xx without one of the API's
+ * codes, and a throw that is not an `ApiError` prove nothing.
  */
 export function outcomeUnknown(err) {
   if (!(err instanceof ApiError)) return true;
-  return err.status === 0 || err.code === PROXY_ERROR
+  return err.status === 0 || err.code === PROXY_ERROR || err.code === 'INTERNAL'
     || (err.status >= 500 && !isWireCode(err.code));
 }
 
