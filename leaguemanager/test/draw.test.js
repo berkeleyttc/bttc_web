@@ -555,8 +555,8 @@ describe('resortGroup — the one order, after a hand-move too', () => {
     Object.fromEntries(players.map((x) => [x.userId, x])));
 
   it('puts a last name before a longer one it begins', () => {
-    // Joined, "vanzed" sorts after "vanceamy". Field by field, Van comes before Vance.
-    assert.deepEqual(order(p(1, 'Vance', 'Amy'), p(2, 'Van', 'Zed')), [2, 1]);
+    // Joined, "qqazed" sorts after "qqabamy". Compared one name at a time, Qqa comes before Qqab.
+    assert.deepEqual(order(p(1, 'Qqab', 'Amy'), p(2, 'Qqa', 'Zed')), [2, 1]);
   });
 
   it('settles two identical names by id, whatever order they arrive in', () => {
