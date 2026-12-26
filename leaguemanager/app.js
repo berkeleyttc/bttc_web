@@ -38,7 +38,7 @@ import {
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner, rosterChangedNotice,
 } from './store.js';
 import { nextPollDelay, settleLease, takeoverReply } from './lock-cadence.js';
-import { unsentGroups, unsentDraft } from './score-entry.js';
+import { unsentGroups, unsentDraft, seatsOf } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
 import { DrawTab } from './tabs/draw.js';
@@ -490,7 +490,7 @@ const Shell = {
       const restored = draftsToRestore(window.sessionStorage,
         { loaded: session.loaded, eventId: eventId.value }, s.event ? s.event.id : null);
       if (restored) drafts.draw = restored.draw;
-      applySession(s, restored && restored.scores);
+      applySession(s, restored);
 
       // All 1,143, in one read. 52 KB raw / 14 KB gzipped, measured. In memory only --
       // never persisted (Q18), because persisting it would recreate the exact
@@ -533,7 +533,7 @@ const Shell = {
     watch([() => drafts.scores, () => drafts.savedScores], () => {
       if (eventId.value == null) return;
       writeDraft(window.sessionStorage, eventId.value,
-        unsentDraft(drafts.scores, drafts.savedScores));
+        unsentDraft(drafts.scores, drafts.savedScores), seatsOf(session.groups));
     }, { deep: true });
 
     // Results are rated once, so a re-draw draft can never be committed after them. Here
@@ -793,6 +793,10 @@ const Shell = {
         <!-- No button: there is nothing to do on Draw List once play has started. -->
         <div v-if="rosterChangedNotice" class="lm-banner">
           <span class="lm-who">{{ rosterChangedNotice }}</span>
+        </div>
+        <div v-if="ui.droppedScores.length" class="lm-banner">
+          <span class="lm-who">{{ ui.droppedScores.join(' ') }}</span>
+          <button class="btn btn-secondary" @click="ui.droppedScores = []">OK</button>
         </div>
         <!-- The INCUMBENT side, and it is a fourth banner. 'store.js' and 'app.css'
              both record ticket 28 Q10 declining a third; this reopens that knowingly,

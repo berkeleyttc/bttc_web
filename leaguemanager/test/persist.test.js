@@ -131,8 +131,15 @@ describe('the score draft — ticket 19 Q9', () => {
 
   it('round-trips the { group: { loSeed_hiSeed: {a,b} } } shape', () => {
     const s = fakeStorage();
-    writeDraft(s, EVENT, draft);
-    assert.deepEqual(readDraft(s, EVENT), draft);
+    const seats = { 6: { 1: 30, 2: 20, 3: 10 }, 7: { 1: 40, 2: 50 } };
+    writeDraft(s, EVENT, draft, seats);
+    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats });
+  });
+
+  it('still reads a draft stored without its seats', () => {
+    const s = fakeStorage();
+    s.setItem(draftKey(EVENT), JSON.stringify({ v: DRAFT_VERSION, groups: draft }));
+    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats: {} });
   });
 
   it('preserves all four did-not-happen spellings distinctly', () => {
@@ -144,7 +151,7 @@ describe('the score draft — ticket 19 Q9', () => {
       '2_3': { a: 'D', b: '0' }, '1_4': { a: 'D', b: 'D' },
     } };
     writeDraft(s, EVENT, spellings);
-    assert.deepEqual(readDraft(s, EVENT), spellings);
+    assert.deepEqual(readDraft(s, EVENT).scores, spellings);
   });
 
   it('removes the key when nothing is unsent', () => {
@@ -181,9 +188,9 @@ describe('which drafts a session read restores', () => {
 
   it('swaps to the new event’s drafts when the event changes', () => {
     assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, 42),
-      { scores: {}, draw: null });
+      { scores: {}, seats: {}, draw: null });
     assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, null),
-      { scores: {}, draw: null });
+      { scores: {}, seats: {}, draw: null });
   });
 });
 
@@ -262,7 +269,7 @@ describe('the cold gate’s credentials — ticket 23 Q15', () => {
     writeDraw(s, EVENT, { groups: [[1, 2]] });
     clearAuth(s);
     assert.equal(readAuth(s), null);
-    assert.deepEqual(readDraft(s, EVENT), { 6: { '1_2': { a: '3', b: '1' } } });
+    assert.deepEqual(readDraft(s, EVENT).scores, { 6: { '1_2': { a: '3', b: '1' } } });
     assert.ok(readDraw(s, EVENT));
   });
 

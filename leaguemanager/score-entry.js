@@ -180,6 +180,12 @@ export function shadowFromSession(groups, matches) {
   return out;
 }
 
+/** "Group 3", or "Groups 3, 5 and 10". */
+function groupsNamed(g) {
+  return g.length === 1 ? 'Group ' + g[0]
+    : 'Groups ' + g.slice(0, -1).join(', ') + ' and ' + g[g.length - 1];
+}
+
 /** Groups whose draft differs from the server's copy, a cleared one included. */
 export function unsentGroups(draft, saved) {
   return Object.keys(draft).filter((g) => dirty(draft[g], saved[g]))
@@ -191,41 +197,89 @@ export function unsentDraft(draft, saved) {
   return Object.fromEntries(unsentGroups(draft, saved).map((g) => [g, draft[g]]));
 }
 
-/**
- * The drafts after a session read. A clean group takes the server's copy, so another
- * operator's correction shows; a dirty one keeps what was typed. A group the draw no
- * longer has is dropped, because nobody could submit or clear it.
- *
- * `restored` is what a reload read back from storage, and it replaces `draft`. There is no
- * old shadow to compare it with, and none is needed: only unsent groups are stored, so
- * being there is what makes a group unsent -- `{}`, a clear that was not sent, included.
- */
-export function reseedDrafts({ draft, saved, shadow, restored = null }) {
-  const from = restored || draft;
-  const next = {};
-  for (const g of Object.keys(shadow)) {
-    const keep = from[g] && (restored || dirty(from[g], saved[g]));
-    next[g] = keep ? from[g] : copy(shadow[g]);
-  }
-  return next;
+/** Who sits where: `{ <ordinal>: { <seed>: user_id } }`. */
+export function seatsOf(groups) {
+  return Object.fromEntries(groups.map((g) => [g.ordinal,
+    Object.fromEntries(g.players.map((p) => [p.seed, p.user_id]))]));
 }
 
 /**
- * One group's save: `payload` for the POST, and `sent`, the cells it carries, which become
- * the group's shadow when it lands. Taken BEFORE the request, because the operator keeps
- * typing while it is out. A half-typed pair is in neither, so it still counts as unsent.
+ * The drafts after a session read. A clean group takes the server's copy, so another
+ * operator's correction shows; a dirty one keeps what was typed.
+ *
+ * Cells are keyed by seed, but a score belongs to two people. So in a group whose seating
+ * changed (`was` against `now`), each cell that differs from `saved` follows its two players
+ * to their new seeds, and to their new group if they moved together. If they are no longer
+ * in one group it is dropped, and `dropped` counts those by the group they were typed in.
+ * With no draw at all, the drafts go and nothing is counted.
+ *
+ * `restored` is what a reload read back from storage, `{ scores, seats }`, and it stands in
+ * for `draft` and `was`. There is no old shadow to compare it with, and none is needed: only
+ * unsent groups are stored, so being there is what makes a group unsent -- `{}`, a clear that
+ * was not sent, included. A group stored without its seats is taken as seated as it is now.
+ *
+ * Returns `{ scores, reseated, dropped }`; `reseated` lists the groups whose seating changed.
+ */
+export function reseedDrafts({ draft, saved, was, shadow, now, restored = null }) {
+  const from = restored ? restored.scores : draft;
+  const before = restored ? restored.seats : was;
+  const base = restored ? {} : saved;
+  const reseated = Object.keys(before)
+    .filter((g) => JSON.stringify(before[g]) !== JSON.stringify(now[g]));
+  const place = new Map();                     // user_id -> [group, seed]
+  for (const [g, seats] of Object.entries(now)) {
+    for (const [seed, id] of Object.entries(seats)) place.set(id, [g, Number(seed)]);
+  }
+
+  const scores = copy(shadow);
+  const dropped = {};
+  for (const g of Object.keys(from)) {
+    if (!restored && !dirty(from[g], base[g])) continue;
+    if (!reseated.includes(g)) {
+      if (shadow[g]) scores[g] = from[g];
+      continue;
+    }
+    const old = base[g] || {};
+    for (const k of new Set([...Object.keys(from[g]), ...Object.keys(old)])) {
+      const cell = from[g][k];                 // absent when a saved score was erased
+      if (cell && old[k] && cell.a === old[k].a && cell.b === old[k].b) continue;
+      const [lo, hi] = k.split('_').map((seed) => place.get(before[g][seed]));
+      if (lo && hi && lo[0] === hi[0]) {
+        const flip = lo[1] > hi[1];
+        const key = flip ? hi[1] + '_' + lo[1] : lo[1] + '_' + hi[1];
+        if (!cell) delete scores[lo[0]][key];
+        else scores[lo[0]][key] = flip ? { a: cell.b, b: cell.a } : { a: cell.a, b: cell.b };
+      } else if (cell && place.size) {
+        dropped[g] = (dropped[g] || 0) + 1;
+      }
+    }
+  }
+  return { scores, reseated, dropped };
+}
+
+/** What to tell the operator about `reseedDrafts`' `dropped`, or `null`. */
+export function droppedNotice(dropped) {
+  const groups = Object.keys(dropped).map(Number).sort((a, b) => a - b);
+  if (!groups.length) return null;
+  const n = groups.reduce((sum, g) => sum + dropped[g], 0);
+  return 'The draw’s seating changed. ' + n + (n === 1 ? ' score' : ' scores') + ' typed for '
+    + groupsNamed(groups) + ' had not been saved and ' + (n === 1 ? 'was' : 'were')
+    + ' dropped, because the players are no longer in the same group.';
+}
+
+/**
+ * The cells of one group's save, for the POST. Taken BEFORE the request, because the operator
+ * keeps typing while it is out. A half-typed pair is not in it, so it still counts as unsent.
  */
 export function cellsToSend(cells, players) {
   const idBySeed = new Map(players.map((p) => [p.seed, p.user_id]));
   const payload = [];
-  const sent = {};
   for (const [k, c] of Object.entries(cells || {})) {
     const [ua, ub] = k.split('_').map((seed) => idBySeed.get(Number(seed)));
     if (!isEntered(c) || ua == null || ub == null) continue;
     payload.push({ user_a: ua, user_b: ub, games_a: c.a, games_b: c.b });
-    sent[k] = { a: c.a, b: c.b };
   }
-  return { payload, sent };
+  return payload;
 }
 
 /**
@@ -269,7 +323,5 @@ export function mergeLanded(matches, players, payload, deltas) {
 export function unsentProblem(draft, saved) {
   const g = unsentGroups(draft, saved);
   if (!g.length) return null;
-  const named = g.length === 1 ? 'Group ' + g[0] + ' has'
-    : 'Groups ' + g.slice(0, -1).join(', ') + ' and ' + g[g.length - 1] + ' have';
-  return named + ' scores that were not submitted. Submit or clear them first.';
+  return groupsNamed(g) + (g.length === 1 ? ' has' : ' have') + ' scores that were not submitted. Submit or clear them first.';
 }

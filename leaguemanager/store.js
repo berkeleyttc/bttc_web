@@ -1,5 +1,5 @@
 /**
- * `store.js` -- five named reactive exports, standing in for the pattern this
+ * `store.js` -- six named reactive exports, standing in for the pattern this
  * repository does not have.
  *
  * Ticket 04's sharpest finding was an absence: *"`provide`/`inject`: zero occurrences
@@ -8,7 +8,7 @@
  * make the invention trivial -- a module that exports `reactive()` objects is an
  * ordinary import.
  *
- * **Five named exports rather than one object, deliberately.** The line
+ * **Six named exports rather than one object, deliberately.** The line
  * `import { session, lock } from './store.js'` at the top of a tab module **states what
  * that tab touches**. A single `store` import states nothing, and would reproduce
  * exactly the undifferentiated 46-key block at `League Manager.dc.html:658-702` that
@@ -26,7 +26,7 @@
  */
 const { reactive, computed } = window.Vue;
 
-import { shadowFromSession, reseedDrafts } from './score-entry.js';
+import { shadowFromSession, seatsOf, reseedDrafts, droppedNotice } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
 import { drawOutOfDate, rosterChangedInPlay } from './draw-seats.js';
@@ -64,11 +64,13 @@ export const session = reactive({
  * Apply a `GET /rr/session` payload, or anything else shaped like one.
  *
  * The score drafts are reseeded HERE rather than in the Scores tab, so every session read
- * treats them the same whichever tab is open. `restoredScores` is storage's copy, passed
- * by the cold load only (`persist.js` `draftsToRestore`).
+ * treats them the same whichever tab is open. `restored` is storage's copy, passed by the
+ * cold load only (`persist.js` `draftsToRestore`).
  */
-export function applySession(payload, restoredScores = null) {
+export function applySession(payload, restored = null) {
   if (!payload) return;
+  const saved = drafts.savedScores;
+  const was = seatsOf(session.groups);
   session.event = payload.event ?? null;
   session.settings = payload.settings ?? null;
   session.roster = payload.roster ?? [];
@@ -83,11 +85,15 @@ export function applySession(payload, restoredScores = null) {
   session.rrPublish = payload.rr_publish ?? {};
   session.drawCommitted = !!payload.draw_committed;
   session.bracketsStale = !!payload.brackets_stale;
-  const shadow = shadowFromSession(session.groups, session.matches);
-  drafts.scores = reseedDrafts({
-    draft: drafts.scores, saved: drafts.savedScores, shadow, restored: restoredScores,
+  const { scores, reseated, dropped } = reseedDrafts({
+    draft: drafts.scores, saved, was,
+    shadow: drafts.savedScores, now: seatsOf(session.groups), restored,
   });
-  drafts.savedScores = shadow;
+  drafts.scores = scores;
+  // The operator has not seen these scores in their new seats, so they do not send themselves.
+  for (const g of reseated) scoring.waiting.delete(Number(g));
+  const notice = droppedNotice(dropped);
+  if (notice) ui.droppedScores.push(notice);
   rosterIsCurrent();
   session.loaded = true;
 }
@@ -150,7 +156,10 @@ export function appendMember(row) {
 /**
  * The two client-side drafts, both mirrored to `sessionStorage` by `persist.js`.
  *
- * `scores` and `savedScores` are **two objects per group, not one** (ticket 20). Auto
+ * `scores` is typed. `savedScores` is what the server holds, computed from the session, so
+ * a save that landed shows by its rows being in `session.matches` and in no other way.
+ *
+ * They are **two objects per group, not one** (ticket 20). Auto
  * submit is the incomplete -> complete EDGE evaluated against what the *server* holds,
  * so the saved shadow is what makes the edge computable at all -- and it is also what
  * makes the pill's unsaved dot a structural diff rather than a flag someone has to
@@ -160,13 +169,24 @@ export function appendMember(row) {
  * the key so a re-draw silently orphans every score. These are keyed by seed pair
  * inside a group, per ticket 19 Q9.
  *
- * `applySession` REPLACES both score objects, so read them through `drafts` every time and
- * never hold a reference to one.
+ * Both objects are REPLACED, so read them through `drafts` every time and never hold a
+ * reference to one.
  */
 export const drafts = reactive({
   scores: {},        // { "<group>": { "<loSeed>_<hiSeed>": {a, b} } }  -- typed
-  savedScores: {},   // the same shape, as last confirmed by the server
+  savedScores: computed(() => shadowFromSession(session.groups, session.matches)),
   draw: null,        // `persist.js` `readDraw`'s shape
+});
+
+/**
+ * The Scores tab's requests. Here because switching tabs unmounts it while one is out, and
+ * the next visit has to know.
+ */
+export const scoring = reactive({
+  saving: false,        // a save is out. Never two: the server would keep whichever came last
+  reloading: false,     // a banner's Reload session is reading
+  waiting: new Set(),   // groups that filled up meanwhile, sent when it ends. No timer.
+  banner: {},           // the last failure or warning, per group
 });
 
 /**
@@ -257,7 +277,8 @@ export const eventId = computed(() => (session.event ? session.event.id : null))
  *
  * **No banner for a failed write that no view claims.** Ticket 28 Q10 declined it,
  * so the consequence is named rather than papered over: with `v-if` tab teardown, a
- * write that fails in a tab the operator has already left leaves nothing visible.
+ * write that fails in a tab the operator has already left leaves nothing visible. A failed
+ * score save is the exception: Scores shows it on the next visit, from `scoring.banner`.
  */
 export const ui = reactive({
   tab: 'roster',
@@ -278,6 +299,7 @@ export const ui = reactive({
   // order the server returns anyway.
   rosterSort: 'added',        // 'added' | 'rating' | 'name'
   rosterSortDir: 'desc',      // 'desc' | 'asc'
+  droppedScores: [],          // sentences, shown until the operator has read them
 });
 
 /** Ticket 19 Q15: it follows the operator OUT of the Scores view. */

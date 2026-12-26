@@ -81,11 +81,19 @@ function remove(storage, key) {
  * exact shape. Keyed by **seed pair**, never by group index -- the design keys it
  * `g<gi>_<idA>_<idB>`, baking the group index into the key so a re-draw silently
  * orphans every score (ticket 23 Q6).
+ *
+ * Beside it, `seats`: who sat at those seeds when the scores were typed, as `score-entry.js`
+ * `seatsOf` makes it. The draw can change before the page is loaded again, and `reseedDrafts`
+ * needs both. A draft may have none, and is still read.
+ *
+ * Returns `{ scores, seats }`.
  */
 export function readDraft(storage, eventId) {
   const stored = readJson(storage, draftKey(eventId));
-  if (!stored || stored.v !== DRAFT_VERSION || typeof stored.groups !== 'object') return {};
-  return stored.groups || {};
+  if (!stored || stored.v !== DRAFT_VERSION || typeof stored.groups !== 'object') {
+    return { scores: {}, seats: {} };
+  }
+  return { scores: stored.groups || {}, seats: stored.seats || {} };
 }
 
 /**
@@ -96,9 +104,9 @@ export function readDraft(storage, eventId) {
  * read-only rather than discarded, so that taking the lease back still has something
  * to commit.
  */
-export function writeDraft(storage, eventId, groups) {
+export function writeDraft(storage, eventId, groups, seats) {
   if (Object.keys(groups).length === 0) { remove(storage, draftKey(eventId)); return true; }
-  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups });
+  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups, seats });
 }
 
 // ----------------------------------------------------------------- the draw draft
@@ -171,8 +179,8 @@ export function clearDraw(storage, eventId) {
  */
 export function draftsToRestore(storage, { loaded, eventId }, nextEventId) {
   if (loaded && eventId === nextEventId) return null;
-  if (nextEventId == null) return { scores: {}, draw: null };
-  return { scores: readDraft(storage, nextEventId), draw: readDraw(storage, nextEventId) };
+  if (nextEventId == null) return { scores: {}, seats: {}, draw: null };
+  return { ...readDraft(storage, nextEventId), draw: readDraw(storage, nextEventId) };
 }
 
 // ------------------------------------------------------------------- the identity

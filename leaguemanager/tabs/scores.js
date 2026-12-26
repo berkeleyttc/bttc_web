@@ -52,11 +52,11 @@
  * nothing inside `setup()` can be imported by it. `test/score-entry.test.js` now holds
  * the pair rule to a fixture the Python emits, and the same mutation goes red.
  */
-const { ref, reactive, computed, watch, onMounted } = window.Vue;
+const { ref, computed, watch } = window.Vue;
 
 import { api } from '../client.js';
 import { ApiError, outcomeUnknown } from '../api.js';
-import { session, drafts, isReadOnly, eventId, applySession } from '../store.js';
+import { session, drafts, scoring, isReadOnly, eventId, applySession } from '../store.js';
 import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
   groupState, dirty as dirtyIn, savedComplete as savedCompleteIn, submitProblem, autoSubmitDue,
@@ -90,22 +90,17 @@ export const ScoresTab = {
   setup() {
     const cur = ref(1);
     const flash = ref(null);
-    const busy = ref(false);
-    const reloading = ref(false);      // a banner's Reload session is reading
-    const banner = reactive({});
+    const { banner } = scoring;
 
     // `drafts.savedScores` is the SHADOW OF WHAT THE SERVER HOLDS -- the second of the
     // two objects per group. It is what makes the completeness EDGE computable and the
     // pill's unsaved dot a structural diff rather than a flag someone has to remember
-    // to clear. Never written optimistically; only ever from a landed response.
+    // to clear. Never optimistic; it follows `session.matches`.
     //
-    // Both are read through `drafts` every time: `applySession` replaces the objects, and
-    // a tab holding the old one would show and save cells nothing else can see.
+    // Both are read through `drafts` every time: the objects are replaced, and a tab
+    // holding the old one would show and save cells nothing else can see.
     const savedOf = (n) => drafts.savedScores[n];
     const draftOf = (n) => drafts.scores[n];
-
-    // Groups that filled up while a POST or a Reload session was out. No timer.
-    const waiting = new Set();
 
     // ------------------------------------------------------------ group geometry
 
@@ -130,19 +125,19 @@ export const ScoresTab = {
       return out;
     });
 
-    /** Land on a group the draw has. The drafts are `applySession`'s to reseed. */
-    function pickGroup() {
-      if (session.groups.length && !groupOf(cur.value)) cur.value = session.groups[0].ordinal;
-    }
-
-    onMounted(pickGroup);
-
     /**
-     * Again when the evening actually arrives, because on a reload the line above runs too
-     * early: the shell renders this tab on the first paint, and `boot()` -- which awaits
-     * the session -- only starts in the shell's `onMounted`, after this one's.
+     * Land on a group the draw has, now and after every session read: the first one lands
+     * after this tab is on screen, and a later one can bring a draw with fewer groups. The
+     * drafts are `applySession`'s to reseed.
      */
-    watch(() => session.loaded, (yes) => { if (yes) pickGroup(); });
+    watch(() => session.groups, () => {
+      if (session.groups.length && !groupOf(cur.value)) cur.value = session.groups[0].ordinal;
+    }, { immediate: true });
+
+    // What an earlier visit to this tab left behind, for a group with nothing unsaved now.
+    for (const g of Object.keys(banner)) {
+      if (!dirtyIn(draftOf(g), savedOf(g))) delete banner[g];
+    }
 
     // ------------------------------------------------------------ cell state
 
@@ -217,21 +212,41 @@ export const ScoresTab = {
      * No debounce. Q6 rejected it on three counts, one of which is that a debounce
      * window can straddle a transient invalid state and produce saves that silently do
      * not happen. A POST already in flight puts the group in `waiting`, tried when it lands.
-     * So does a Reload session: its older read would land after the save and show the group
-     * as the server held it before.
+     * So does a Reload session, which is pressed because the seats on screen may be wrong.
      */
     function maybeAuto(g) {
       if (isReadOnly.value) return;
       if (!autoSubmitDue(draftOf(g), savedOf(g), pairsOf(g))) return;
-      if (busy.value || reloading.value) { waiting.add(g); return; }
+      if (scoring.saving || scoring.reloading) { scoring.waiting.add(g); return; }
       post(g, true);
+    }
+
+    /** Nothing may be saved or cleared now. The buttons are disabled on the same rule. */
+    const held = () => isReadOnly.value || scoring.saving || scoring.reloading;
+
+    /**
+     * Run saves with no other one out, then try the groups that filled up meanwhile. Two at
+     * once could reach the server in either order, so a cleared group could come back.
+     * `work` returns the group that failed, or null.
+     */
+    async function alone(work) {
+      if (held()) return;
+      let failed = null;
+      scoring.saving = true;
+      try {
+        failed = await work();
+      } finally {
+        scoring.saving = false;
+        // The first one due sets `saving` again, which puts the rest back in `waiting`.
+        takeWaiting(scoring.waiting, failed).forEach(maybeAuto);
+      }
     }
 
     // One predicate for the button and its label: the reason IS the disablement.
     const submitReason = computed(() => {
-      if (reloading.value && !isReadOnly.value) return 'reloading the session…';
+      if (scoring.reloading && !isReadOnly.value) return 'reloading the session…';
       return submitProblem(draftOf(cur.value), savedOf(cur.value),
-        { readOnly: isReadOnly.value, busy: busy.value }) ?? '';
+        { readOnly: isReadOnly.value, busy: scoring.saving }) ?? '';
     });
     const canSubmit = computed(() => submitReason.value === '');
 
@@ -244,26 +259,22 @@ export const ScoresTab = {
      * `cells: []` keeps its meaning as *delete this group's rows* (ticket 12 Q9). Both
      * users are named and the server canonicalises to lower `user_id` first.
      */
-    async function post(g, auto) {
-      if (isReadOnly.value) return;
-      const players = (groupOf(g) || { players: [] }).players;
-      const { payload, sent } = cellsToSend(draftOf(g), players);
-      let failed = null;
+    const post = (g, auto) => alone(() => send(g, auto));
 
-      busy.value = true;
+    /** One group's POST. Returns the group if it failed, else null. */
+    async function send(g, auto) {
+      const players = (groupOf(g) || { players: [] }).players;
+      const payload = cellsToSend(draftOf(g), players);
+
       delete banner[g];
       try {
         const body = await api.submitScores(g, payload, eventId.value);
-        // Both lines that can throw on a reply come before the group is marked saved.
-        const matches = mergeLanded(session.matches, players, payload, body.deltas);
-        drafts.savedScores[g] = sent;
-        // The group leaves storage with this, because the shell stores only unsent ones
-        // -- and never on lease eviction (ticket 14): an evicted tab keeps its draft,
-        // read-only rather than discarded, so taking the lease back still has something
-        // to commit.
-        // The evening itself, not only this view of it: the panel, the next visit to this
-        // tab and Draw List's Re-draw all read `session`.
-        session.matches = matches;
+        // The evening itself, not only this view of it: `drafts.savedScores`, the panel and
+        // Draw List's Re-draw all follow from it. The group also leaves storage with this,
+        // because the shell stores only unsent ones -- and never on lease eviction (ticket
+        // 14): an evicted tab keeps its draft, read-only rather than discarded, so taking
+        // the lease back still has something to commit.
+        session.matches = mergeLanded(session.matches, players, payload, body.deltas);
         if (body.standings) session.standings[g] = body.standings;
         if (body.results_stale != null) session.resultsStale = body.results_stale;
         if (body.results_applied != null) session.resultsApplied = body.results_applied;
@@ -273,13 +284,13 @@ export const ScoresTab = {
         if (body.warning) {
           banner[g] = { title: 'Saved', message: body.warning, actions: [], code: null, group: g };
         }
+        return null;
       } catch (err) {
         // An AUTO-submit failure is LOUDER, not quieter (ticket 19 Q10): no hand was on
         // it, so the banner and the pill dot are the only evidence it was attempted.
         // The draft stays intact and editable, the dot stays on the pill, and NOTHING
         // RETRIES ITSELF -- a masked retry loop on a gym network is `#45`'s dead button
         // rebuilt.
-        failed = g;
         const code = err instanceof ApiError ? err.code : null;
         // A lost reply leaves the scores possibly on the server, so the title must not say
         // they are not.
@@ -292,16 +303,9 @@ export const ScoresTab = {
           code,
           group: g,
         };
-      } finally {
-        busy.value = false;
-        // The first one due sets `busy` again, which puts the rest back in `waiting`.
-        takeWaiting(waiting, failed).forEach(maybeAuto);
+        return g;
       }
     }
-
-    /** Who sits where in a group, to compare across a read. */
-    const seatsOf = (n) => (groupOf(n)?.players || [])
-      .map((p) => p.seed + ':' + p.user_id).sort().join();
 
     /** No `location.reload()` anywhere. That is coupling 3, broken. */
     async function bannerAction(action, g) {
@@ -309,21 +313,16 @@ export const ScoresTab = {
       if (action === 'Reload session') {
         const shown = banner[g];
         shown.note = '';
-        reloading.value = true;
-        const seated = new Map(session.groups.map((x) => [x.ordinal, seatsOf(x.ordinal)]));
+        scoring.reloading = true;
         try {
-          const s = await api.getSession(eventId.value);
-          if (s) { applySession(s); pickGroup(); }
-          // Not a newer banner: an auto-submit can fail while this read is out.
-          if (banner[g] === shown) delete banner[g];
+          applySession(await api.getSession(eventId.value));
+          delete banner[g];
         } catch (err) {
           // Beside the save's failure, which still stands, and with the same buttons.
           shown.note = said(err);
         } finally {
-          reloading.value = false;
-          // Cells are keyed by seed, so a group the read re-seated is left for the button.
-          takeWaiting(waiting, null).filter((n) => seatsOf(n) === seated.get(n))
-            .forEach(maybeAuto);
+          scoring.reloading = false;
+          takeWaiting(scoring.waiting, null).forEach(maybeAuto);
         }
       }
     }
@@ -335,24 +334,28 @@ export const ScoresTab = {
      * count and the wording are `score-entry.js`'s, where the 335 story is told and
      * `test/score-entry.test.js` pins 180. What is here is I/O.
      *
-     * The read-only guard protects the DRAFT, not the POST -- `post` refuses on its own.
+     * The `held` guard protects the DRAFT, not the POST -- `alone` refuses on its own.
      * Without it an evicted tab would wipe the draft it is supposed to keep (ticket 14,
-     * and the comment in `post` above) before the refused POST ever ran.
+     * and the comment in `send` above) before the refused POST ever ran.
      */
     async function clearGroup(g) {
-      if (isReadOnly.value) return;
+      if (held()) return;
       if (!window.confirm(clearGroupPrompt(g, pairsOf(g)))) return;
       drafts.scores[g] = {};
       await post(g, false);            // an empty payload deletes this group's rows
     }
 
     async function clearAll() {
-      if (isReadOnly.value) return;
+      if (held()) return;
       if (!window.confirm(clearAllPrompt(session.groups))) return;
-      for (const g of session.groups) {
-        drafts.scores[g.ordinal] = {};
-        await post(g.ordinal, false);
-      }
+      await alone(async () => {
+        for (const g of session.groups) {
+          if (isReadOnly.value) break;
+          drafts.scores[g.ordinal] = {};
+          await send(g.ordinal, false);
+        }
+        return null;
+      });
     }
 
     // ------------------------------------------------------------ the panel
@@ -374,7 +377,7 @@ export const ScoresTab = {
     };
 
     return {
-      session, cur, group, rows, total, flash, busy, reloading, banner, isReadOnly,
+      session, cur, group, rows, total, flash, scoring, held, banner, isReadOnly,
       val, bad, invalidKeys, entered, hasInvalid, state, dirty, savedComplete,
       pairsOf, key, post, bannerAction, clearGroup, clearAll,
       canSubmit, submitReason, showResults, rowFor, deltaFor,
@@ -438,7 +441,7 @@ export const ScoresTab = {
           <span class="lm-dot" v-if="dirty(g.ordinal)"></span>
         </button>
         <span class="lm-sp"></span>
-        <button class="btn btn-secondary" type="button" :disabled="isReadOnly || reloading"
+        <button class="btn btn-secondary" type="button" :disabled="held()"
                 @click="clearAll">Clear all groups</button>
       </div>
 
@@ -451,7 +454,7 @@ export const ScoresTab = {
         <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
         <span v-if="banner[cur].code" class="lm-code">{{ banner[cur].code }}</span>
         <button v-for="a in banner[cur].actions" :key="a" class="btn btn-secondary"
-                type="button" :disabled="reloading || (busy && a === 'Reload session')"
+                type="button" :disabled="scoring.reloading || scoring.saving"
                 @click="bannerAction(a, banner[cur].group)">{{ a }}</button>
       </div>
 
@@ -488,7 +491,7 @@ export const ScoresTab = {
         <span class="lm-saved" v-else-if="dirty(cur)">unsaved changes</span>
         <span class="lm-saved" v-if="entered(cur) === total && !dirty(cur)">saved · complete</span>
         <span class="lm-sp"></span>
-        <button class="btn btn-secondary" type="button" :disabled="isReadOnly || reloading"
+        <button class="btn btn-secondary" type="button" :disabled="held()"
                 @click="clearGroup(cur)">Clear this group</button>
       </div>
     </div>

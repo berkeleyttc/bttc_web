@@ -28,7 +28,7 @@ import {
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
   shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
-  mergeLanded, unsentProblem,
+  mergeLanded, unsentProblem, seatsOf, droppedNotice,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -198,6 +198,11 @@ describe('the drafts against the server copy', () => {
     { user_a: 40, user_b: 50, games_a: 'D', games_b: '0' },
   ];
   const shadow = () => shadowFromSession(groups, matches);
+  const seats = seatsOf(groups);
+  /** The drafts after a read that brought the same seating. */
+  const reseed = (args) => reseedDrafts({
+    draft: {}, saved: {}, shadow: shadow(), was: seats, now: seats, ...args,
+  }).scores;
 
   it('turns each match to face its seeds, taking the games with it', () => {
     assert.deepEqual(shadow(), {
@@ -219,7 +224,7 @@ describe('the drafts against the server copy', () => {
   it('a clean group takes another operator’s correction; a dirty one keeps its draft', () => {
     const draft = shadow(); draft[2]['1_2'].b = '1';
     const now = shadow(); now[1]['1_2'].b = '2'; now[2]['1_2'].b = '3';
-    const next = reseedDrafts({ draft, saved: shadow(), shadow: now });
+    const next = reseed({ draft, saved: shadow(), shadow: now });
     assert.deepEqual(next, { 1: { '1_2': { a: '3', b: '2' } }, 2: { '1_2': { a: 'D', b: '1' } } });
     next[1]['1_2'].a = '0';
     assert.equal(now[1]['1_2'].a, '3', 'the draft must not share cells with the shadow');
@@ -227,51 +232,173 @@ describe('the drafts against the server copy', () => {
 
   it('keeps a clear that was not sent', () => {
     const draft = { ...shadow(), 1: {} };
-    assert.deepEqual(reseedDrafts({ draft, saved: shadow(), shadow: shadow() })[1], {});
+    assert.deepEqual(reseed({ draft, saved: shadow() })[1], {});
   });
 
-  it('drops a draft whose group the draw no longer has', () => {
-    const draft = { ...shadow(), 9: { '1_2': { a: '3', b: '0' } } };
-    assert.deepEqual(Object.keys(reseedDrafts({ draft, saved: shadow(), shadow: shadow() })), ['1', '2']);
+  it('drops every draft, and says nothing, when the draw is gone', () => {
+    const draft = { ...shadow(), 1: { '1_2': { a: '0', b: '3' } } };
+    assert.deepEqual(reseedDrafts({ draft, saved: shadow(), was: seats, shadow: {}, now: {} }),
+      { scores: {}, reseated: ['1', '2'], dropped: {} });
   });
 
   it('on a reload a stored group wins by being stored, an empty one included', () => {
     // There is no old shadow after a reload, so `{}` against nothing would read as clean
     // and the unsent clear would be lost.
-    const restored = { 1: {} };
-    const next = reseedDrafts({ draft: {}, saved: {}, shadow: shadow(), restored });
+    const next = reseed({ restored: { scores: { 1: {} }, seats } });
     assert.deepEqual(next, { 1: {}, 2: shadow()[2] });
     assert.deepEqual(unsentGroups(next, shadow()), [1]);
   });
 
   it('an empty group the page merely rendered is not a clear', () => {
-    const next = reseedDrafts({ draft: { 1: {} }, saved: {}, shadow: shadow() });
+    const next = reseed({ draft: { 1: {} } });
     assert.deepEqual(next, shadow());
   });
 
   it('restored drafts replace the live ones, which belong to another event', () => {
     const draft = { 2: { '1_2': { a: '0', b: '3' } } };
-    assert.deepEqual(reseedDrafts({ draft, saved: {}, shadow: shadow(), restored: {} }), shadow());
+    assert.deepEqual(reseed({ draft, restored: { scores: {}, seats: {} } }), shadow());
   });
 });
 
-describe('what a save sent, and what waits behind it', () => {
+describe('typed scores follow their two players when the seating changes', () => {
+  const draw = (...groups) => groups.map((ids, i) => ({
+    ordinal: i + 1, players: ids.map((user_id, k) => ({ user_id, seed: k + 1 })),
+  }));
+  const cell = (a, b) => ({ a, b });
+  const row = (user_a, user_b, games_a, games_b) => ({ user_a, user_b, games_a, games_b });
+
+  /** Typed over `before` with `matches` saved, then a read brings `after` with `nowSaved`. */
+  function read({ before, after, typed, matches = [], nowSaved = matches }) {
+    const saved = shadowFromSession(before, matches);
+    return reseedDrafts({
+      draft: { ...JSON.parse(JSON.stringify(saved)), ...typed },
+      saved, was: seatsOf(before), now: seatsOf(after),
+      shadow: shadowFromSession(after, nowSaved),
+    });
+  }
+  const before = draw([11, 12, 13], [21, 22, 23]);
+
+  it('two seeds swapped: the score turns round, and the others move with their player', () => {
+    const got = read({
+      before, after: draw([12, 11, 13], [21, 22, 23]),
+      typed: { 1: { '1_2': cell('3', '0'), '1_3': cell('3', '1'), '2_3': cell('D', '2') } },
+    });
+    assert.deepEqual(got.scores, {
+      1: { '1_2': cell('0', '3'), '2_3': cell('3', '1'), '1_3': cell('D', '2') }, 2: {},
+    });
+    assert.deepEqual(got.reseated, ['1']);
+    assert.deepEqual(got.dropped, {});
+  });
+
+  it('a half-typed cell turns round too', () => {
+    const got = read({ before, after: draw([12, 11, 13], [21, 22, 23]),
+      typed: { 1: { '1_2': cell('3', '') } } });
+    assert.deepEqual(got.scores[1], { '1_2': cell('', '3') });
+  });
+
+  it('two players moved together take their score to the new group, over its own rows', () => {
+    const got = read({
+      before, after: draw([11, 21, 22], [13, 23, 12]),
+      typed: { 1: { '2_3': cell('3', '1') }, 2: { '1_2': cell('2', '3') } },
+      nowSaved: [row(12, 23, '0', '3')],
+    });
+    assert.deepEqual(got.scores, {
+      1: { '2_3': cell('2', '3') },
+      2: { '1_3': cell('1', '3'), '2_3': cell('3', '0') },
+    });
+    assert.deepEqual(got.dropped, {});
+  });
+
+  it('two players parted: the score goes, and is counted under the group it was typed in', () => {
+    const got = read({
+      before, after: draw([11, 12, 23], [21, 22, 13]),
+      typed: { 1: { '1_2': cell('3', '0'), '1_3': cell('3', '1'), '2_3': cell('3', '') } },
+    });
+    assert.deepEqual(got.scores, { 1: { '1_2': cell('3', '0') }, 2: {} });
+    assert.deepEqual(got.dropped, { 1: 2 });
+  });
+
+  it('a player who left the draw takes their scores with them', () => {
+    const got = read({ before, after: draw([11, 12], [21, 22, 23]),
+      typed: { 1: { '1_2': cell('3', '0'), '1_3': cell('3', '1') } } });
+    assert.deepEqual(got.scores[1], { '1_2': cell('3', '0') });
+    assert.deepEqual(got.dropped, { 1: 1 });
+  });
+
+  it('a group the draw no longer has gives its scores to where its players went', () => {
+    const got = read({ before, after: draw([11, 21, 22, 13]), typed: { 2: { '1_2': cell('3', '0') } } });
+    assert.deepEqual(got.scores, { 1: { '2_3': cell('3', '0') } });
+  });
+
+  it('a saved score that was not touched is the server’s, moved, changed or gone', () => {
+    // Only 1 v 2 was corrected. 1 v 3 was saved, and the server has since changed it.
+    const got = read({
+      before, after: draw([13, 12, 11], [21, 22, 23]),
+      matches: [row(11, 12, '3', '0'), row(11, 13, '3', '1')],
+      nowSaved: [row(11, 12, '3', '0'), row(11, 13, '0', '3')],
+      typed: { 1: { '1_2': cell('3', '2'), '1_3': cell('3', '1') } },
+    });
+    assert.deepEqual(got.scores[1], { '2_3': cell('2', '3'), '1_3': cell('3', '0') });
+  });
+
+  it('a clear that was not sent is still one', () => {
+    const got = read({ before, after: draw([12, 11, 13], [21, 22, 23]),
+      matches: [row(11, 12, '3', '0')], typed: { 1: {} } });
+    assert.deepEqual(got.scores[1], {});
+  });
+
+  it('a group with nothing unsent takes the server’s copy', () => {
+    const after = draw([12, 11, 13], [21, 22, 23]);
+    const matches = [row(11, 12, '3', '0')];
+    const got = read({ before, after, matches });
+    assert.deepEqual(got.scores, shadowFromSession(after, matches));
+    assert.deepEqual(got.reseated, ['1']);
+  });
+
+  it('a group beside a re-seated one keeps its draft as it is', () => {
+    const got = read({ before, after: draw([12, 11, 13], [21, 22, 23]),
+      typed: { 2: { '1_2': cell('3', '0') } } });
+    assert.deepEqual(got.scores[2], { '1_2': cell('3', '0') });
+  });
+
+  it('a restored draft moves by the seats stored with it, and stays put without them', () => {
+    const now = draw([12, 11, 13], [21, 22, 23]);
+    const restored = (seats) => reseedDrafts({
+      draft: {}, saved: {}, was: {}, shadow: shadowFromSession(now, []), now: seatsOf(now),
+      restored: { scores: { 1: { '1_2': cell('3', '0') } }, seats },
+    });
+    const stored = JSON.parse(JSON.stringify(seatsOf(before)));
+    assert.deepEqual(restored(stored).scores[1], { '1_2': cell('0', '3') });
+    assert.deepEqual(restored(stored).reseated, ['1']);
+    assert.deepEqual(restored({}).scores[1], { '1_2': cell('3', '0') });
+  });
+
+  it('says how many were dropped, and from which groups', () => {
+    assert.equal(droppedNotice({}), null);
+    assert.equal(droppedNotice({ 3: 1 }), 'The draw’s seating changed. 1 score typed for Group 3 '
+      + 'had not been saved and was dropped, because the players are no longer in the same group.');
+    assert.match(droppedNotice({ 10: 2, 2: 1 }),
+      /3 scores typed for Groups 2 and 10 had not been saved and were dropped/);
+  });
+});
+
+describe('what a save sends, and what waits behind it', () => {
   const players = [{ user_id: 30, seed: 1 }, { user_id: 20, seed: 2 }, { user_id: 10, seed: 3 }];
 
   it('names both users per cell and leaves out a half-typed pair', () => {
-    const { payload, sent } = cellsToSend({ '1_2': { a: '3', b: '0' }, '1_3': { a: '3', b: '' } }, players);
+    const payload = cellsToSend({ '1_2': { a: '3', b: '0' }, '1_3': { a: '3', b: '' } }, players);
     assert.deepEqual(payload, [{ user_a: 30, user_b: 20, games_a: '3', games_b: '0' }]);
-    assert.deepEqual(sent, { '1_2': { a: '3', b: '0' } });
-    assert.deepEqual(cellsToSend(undefined, players), { payload: [], sent: {} });
+    assert.deepEqual(cellsToSend(undefined, players), []);
   });
 
   it('a score corrected while the group is saving still counts as unsent', () => {
     // The server was sent 3/0. Copying the draft when the reply lands would call the
     // 3/2 saved, and nothing on screen would ever say otherwise.
     const draft = { '1_2': { a: '3', b: '0' } };
-    const { sent } = cellsToSend(draft, players);
+    const payload = cellsToSend(draft, players);
     draft['1_2'].b = '2';
-    assert.deepEqual(unsentGroups({ 1: draft }, { 1: sent }), [1]);
+    const saved = shadowFromSession([{ ordinal: 1, players }], mergeLanded([], players, payload, []));
+    assert.deepEqual(unsentGroups({ 1: draft }, saved), [1]);
   });
 
   it('hands back every group that waited, once', () => {
@@ -295,12 +422,12 @@ describe('a landed save updates the loaded evening', () => {
   const deltas = [{ user_a: 20, user_b: 30, delta_a: -6.5, delta_b: 7.25 }];
 
   it('replaces the group’s rows, lower user_id first, with the returned deltas', () => {
-    const { payload, sent } = cellsToSend({ '1_2': { a: 'D', b: '1' } }, groups[0].players);
+    const payload = cellsToSend({ '1_2': { a: 'D', b: '1' } }, groups[0].players);
     const matches = mergeLanded([stale, other], groups[0].players, payload, deltas);
     assert.deepEqual(matches, [other,
       { user_a: 20, user_b: 30, games_a: '1', games_b: 'D', delta_a: -6.5, delta_b: 7.25 }]);
     // Leaving the tab and coming back reads the evening again. It must say what was sent.
-    assert.deepEqual(shadowFromSession(groups, matches)[1], sent);
+    assert.deepEqual(shadowFromSession(groups, matches)[1], { '1_2': { a: 'D', b: '1' } });
   });
 
   it('a clear removes the rows, and clearing every group leaves none', () => {
@@ -311,7 +438,7 @@ describe('a landed save updates the loaded evening', () => {
   });
 
   it('shows no delta rather than a wrong one when the reply carries none', () => {
-    const { payload } = cellsToSend({ '1_2': { a: '3', b: '1' } }, groups[0].players);
+    const payload = cellsToSend({ '1_2': { a: '3', b: '1' } }, groups[0].players);
     const [row] = mergeLanded([], groups[0].players, payload, undefined);
     assert.equal(row.delta_a, null);
   });
