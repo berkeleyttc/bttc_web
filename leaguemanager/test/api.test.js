@@ -277,7 +277,7 @@ describe('the error body shapes, including the three that carry no code', () => 
     const { client } = harness({ status: 502, raw: '<html>Bad Gateway</html>' });
     const err = await client.getSession().then(() => null, (e) => e);
     assert.equal(err.status, 502);
-    assert.ok(err.detail.includes('Bad Gateway'));
+    assert.doesNotMatch(err.message, /Bad Gateway|<html|no connection/);
   });
 
   it('reports a genuine transport failure as status 0', async () => {
@@ -486,6 +486,62 @@ describe('PROXY_ERROR -- the site is reached and the server is not', () => {
       assert.equal(await said(call),
         'The server is not answering — this may not have been saved. Try again in a moment.');
     }
+  });
+});
+
+describe('a 5xx that no server code or sentence explains', () => {
+  const SIGN_IN = 'The server is not answering. Try again in a moment.';
+  const READ = 'Could not load — the server is not answering. Try again in a moment.';
+  const WRITE = 'The server is not answering — this may not have been saved. Try again in a moment.';
+  const thrown = async (reply, call) => call(harness(reply).client).then(() => null, (e) => e);
+  const calls = [
+    [SIGN_IN, (c) => c.login('4085551212', '482913')],
+    [READ, (c) => c.getSession()],
+    [WRITE, (c) => c.submitScores(3, [])],
+  ];
+  const bodies = {
+    empty: '',
+    'plain text': 'upstream timed out at 10.0.0.7',
+    HTML: '<html>502 Bad Gateway 10.0.0.7</html>',
+    'JSON with no detail': '{"errorType":"Error","errorMessage":"10.0.0.7 timed out"}',
+  };
+
+  for (const status of [500, 502, 503, 504]) {
+    for (const [kind, raw] of Object.entries(bodies)) {
+      it(status + ' with ' + kind + ' says the server is not answering', async () => {
+        for (const [sentence, call] of calls) {
+          const err = await thrown({ status, raw }, call);
+          assert.equal(err.message, sentence);
+          assert.equal(err.code, null);
+          assert.equal(err.remedy, null);
+          assert.doesNotMatch(JSON.stringify([errorOf(err), err.extras]), /10\.0|<html|HTTP /);
+          assert.equal(outcomeUnknown(err), true);
+        }
+      });
+    }
+  }
+
+  it('keeps a legacy endpoint\'s own sentence, and still does not call a write refused', async () => {
+    const err = await thrown({ status: 500, body: { detail: 'Failed to update the event.' } },
+      (c) => c.setMaxCapacity(41, 60));
+    assert.equal(err.message, 'Failed to update the event.');
+    assert.equal(outcomeUnknown(err), true);
+  });
+
+  it('leaves a registered 503 its own remedy', async () => {
+    for (const code of ['DB_BUSY', 'SIGNING_SECRET_MISSING']) {
+      const err = await thrown({ status: 503, body: { detail: 'x', code } },
+        (c) => c.submitScores(3, []));
+      assert.equal(err.remedy, WIRE_CODES[code].remedy);
+      assert.equal(err.detail, 'x');
+      assert.equal(outcomeUnknown(err), false);
+    }
+  });
+
+  it('shows no page text for a refusal below 500 either', async () => {
+    const err = await thrown({ status: 404, raw: '<html>Page not found</html>' },
+      (c) => c.getSession());
+    assert.equal(err.message, 'HTTP 404');
   });
 });
 

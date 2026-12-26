@@ -267,9 +267,9 @@ function noConnection(method, auth) {
 }
 
 /**
- * `noConnection`'s counterpart for `PROXY_ERROR`: this device reached the site, and the
- * site got no answer from the server. The proxy says the same when the connection drops
- * after the server received a write, so a write is still only "may".
+ * `noConnection`'s counterpart for `PROXY_ERROR` and for a gateway's own 5xx: this device
+ * reached the site, and no answer came from the server. Either can follow a connection that
+ * dropped after the server received a write, so a write is still only "may".
  */
 function noAnswer(method, auth) {
   if (!auth) return 'The server is not answering. Try again in a moment.';        // the sign-in
@@ -332,12 +332,13 @@ function withSessionId(path, sessionId) {
  * Read a response body without assuming it is JSON.
  *
  * A proxy 502 or an HTML error page would otherwise throw inside `.json()` and be
- * mislabelled as a network failure -- the exact mistake prototype 20 makes at :401.
+ * mislabelled as a network failure -- the exact mistake prototype 20 makes at :401. Such a
+ * body reads as an empty one with nothing in it, so its text can never reach the screen.
  */
 async function readBody(response) {
   const text = await response.text();
   if (!text) return null;
-  try { return JSON.parse(text); } catch (e) { return { detail: text }; }
+  try { return JSON.parse(text); } catch (e) { return {}; }
 }
 
 /**
@@ -420,9 +421,12 @@ export function createClient({
     }
     const parsed = await readBody(response);
     if (!response.ok) {
-      // The proxy's `message` is left behind: it can name the server's internal address.
-      const err = parsed && parsed.code === PROXY_ERROR
-        ? new ApiError({ status: response.status, code: PROXY_ERROR,
+      // Unanswered: the proxy says so, or a 5xx carries neither a code nor a sentence. The
+      // proxy's `message` is left behind, since it can name the server's internal address.
+      const unanswered = parsed?.code === PROXY_ERROR
+        || (response.status >= 500 && !parsed?.code && typeof parsed?.detail !== 'string');
+      const err = unanswered
+        ? new ApiError({ status: response.status, code: parsed?.code,
                          detail: noAnswer(method, auth) })
         : toApiError(response.status, parsed);
       if (auth && isAuthExpired(err)) onAuthExpired();
