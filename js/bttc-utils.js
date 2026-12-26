@@ -83,6 +83,17 @@ const getFetchOptions = (options = {}) => {
   return options;
 };
 
+// When the API rejects what was typed (422), "detail" is a list with one item for each
+// problem. An item also holds what was typed, which can be a phone number: leave it out.
+const describeErrorDetail = (detail) => {
+  if (!Array.isArray(detail)) return detail;
+  return detail.map(({ type, loc, msg }) => {
+    if (type === 'value_error') return msg.replace(/^Value error, /, '');  // the API's own words: they name the field
+    const field = String(loc?.at(-1) ?? '').replaceAll('_', ' ');
+    return field ? `${field}: ${msg}` : msg;
+  }).join('. ');
+};
+
 const handleApiResponse = async (response) => {
   if (!response.ok) {
     let errorMessage = 'Server error';
@@ -95,7 +106,7 @@ const handleApiResponse = async (response) => {
       // FastAPI returns errors as {"detail": "..."}; check it first so API messages
       // (e.g. "An OPEN event for this type and date already exists.") reach the user
       // instead of the generic fallback.
-      errorMessage = errorData.detail || errorData.message || errorData.error || errorMessage;
+      errorMessage = describeErrorDetail(errorData.detail) || errorData.message || errorData.error || errorMessage;
     } catch {
       errorMessage = response.statusText || `HTTP ${response.status}`;
     }

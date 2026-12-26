@@ -130,6 +130,17 @@ for (const [status, extra] of [['confirmed', {}], ['pending', {}], ['waitlist', 
   });
 }
 
+test('an error about what was typed is shown in words, without repeating what was typed', async () => {
+  const detail = [
+    { type: 'missing', loc: ['body', 'first_name'], msg: 'Field required', input: { phone_number: '5105550111' } },
+    { type: 'value_error', loc: ['body', 'token'], msg: 'Value error, Token must be exactly 6 digits', input: 4321, ctx: { error: {} } }
+  ];
+  const handle = loadPage(SCRIPTS).component('handleApiResponse');
+  await assert.rejects(handle({ ok: false, status: 422, json: async () => ({ detail }) }),
+    { message: 'first name: Field required. Token must be exactly 6 digits' });
+  await assert.rejects(handle({ ok: false, status: 404, json: async () => ({ detail: 'Event does not exist' }) }), { message: 'Event does not exist' });
+});
+
 test('a double click sends one request', async () => {
   let finish;
   const waiting = new Promise((resolve) => { finish = resolve; });
