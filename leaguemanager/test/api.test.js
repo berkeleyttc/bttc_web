@@ -504,6 +504,8 @@ describe('a 5xx that no server code or sentence explains', () => {
     'plain text': 'upstream timed out at 10.0.0.7',
     HTML: '<html>502 Bad Gateway 10.0.0.7</html>',
     'JSON with no detail': '{"errorType":"Error","errorMessage":"10.0.0.7 timed out"}',
+    'a gateway\'s numeric code': '{"code":502,"message":"10.0.0.7 timed out"}',
+    'a gateway\'s own code': '{"code":"BAD_GATEWAY","message":"10.0.0.7 timed out"}',
   };
 
   for (const status of [500, 502, 503, 504]) {
@@ -604,6 +606,11 @@ describe('outcomeUnknown -- whether a failed write may have landed anyway', () =
     assert.equal(failed(502), true);
     assert.equal(failed(504), true);
     assert.equal(outcomeUnknown(new TypeError('terminated')), true);
+  });
+
+  it('unknown: a 5xx with a code that is not one of the API\'s', () => {
+    assert.equal(failed(502, 'BAD_GATEWAY'), true);
+    assert.equal(failed(500, 'constructor'), true);
   });
 
   it('known: the server answered and refused', () => {

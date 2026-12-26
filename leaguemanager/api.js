@@ -204,6 +204,9 @@ export function remedyFor(code) {
   return entry ? entry.remedy : null;
 }
 
+/** Whether `code` is one the API itself sends. A gateway has codes of its own. */
+const isWireCode = (code) => Object.hasOwn(WIRE_CODES, code);
+
 /** The client-synthesised code, named once so no tab spells the string itself. */
 export const LEASE_LOST = 'LEASE_LOST';
 
@@ -279,12 +282,13 @@ function noAnswer(method, auth) {
 
 /**
  * Whether a write that threw may have landed anyway. Only an answer from the server says it
- * did not: a dropped connection, `PROXY_ERROR`, a gateway's 5xx with no code, and a reply
- * that broke while being read (not an `ApiError`) prove nothing.
+ * did not: a dropped connection, `PROXY_ERROR`, a 5xx without one of the API's codes, and a
+ * throw that is not an `ApiError` prove nothing.
  */
 export function outcomeUnknown(err) {
   if (!(err instanceof ApiError)) return true;
-  return err.status === 0 || err.code === PROXY_ERROR || (!err.code && err.status >= 500);
+  return err.status === 0 || err.code === PROXY_ERROR
+    || (err.status >= 500 && !isWireCode(err.code));
 }
 
 /**
@@ -426,12 +430,15 @@ export function createClient({
       });
     }
     if (!response.ok) {
-      // Unanswered: the proxy says so, or a 5xx carries neither a code nor a sentence. The
-      // proxy's `message` is left behind, since it can name the server's internal address.
+      // Unanswered: the proxy says so, or a 5xx carries neither one of the API's codes nor a
+      // sentence. The body's `message` is left behind, since it can name the server's
+      // internal address.
       const unanswered = parsed?.code === PROXY_ERROR
-        || (response.status >= 500 && !parsed?.code && typeof parsed?.detail !== 'string');
+        || (response.status >= 500 && !isWireCode(parsed?.code)
+            && typeof parsed?.detail !== 'string');
       const err = unanswered
-        ? new ApiError({ status: response.status, code: parsed?.code,
+        ? new ApiError({ status: response.status,
+                         code: parsed?.code === PROXY_ERROR ? PROXY_ERROR : null,
                          detail: noAnswer(method, auth) })
         : toApiError(response.status, parsed);
       if (auth && isAuthExpired(err)) onAuthExpired();
