@@ -104,7 +104,8 @@ export const ScoresTab = {
     const savedOf = (n) => drafts.savedScores[n];
     const draftOf = (n) => drafts.scores[n];
 
-    const waiting = new Set();   // groups that filled up while a POST was out. No timer.
+    // Groups that filled up while a POST or a Reload session was out. No timer.
+    const waiting = new Set();
 
     // ------------------------------------------------------------ group geometry
 
@@ -216,17 +217,22 @@ export const ScoresTab = {
      * No debounce. Q6 rejected it on three counts, one of which is that a debounce
      * window can straddle a transient invalid state and produce saves that silently do
      * not happen. A POST already in flight puts the group in `waiting`, tried when it lands.
+     * So does a Reload session: its older read would land after the save and show the group
+     * as the server held it before.
      */
     function maybeAuto(g) {
       if (isReadOnly.value) return;
       if (!autoSubmitDue(draftOf(g), savedOf(g), pairsOf(g))) return;
-      if (busy.value) { waiting.add(g); return; }
+      if (busy.value || reloading.value) { waiting.add(g); return; }
       post(g, true);
     }
 
     // One predicate for the button and its label: the reason IS the disablement.
-    const submitReason = computed(() => submitProblem(draftOf(cur.value), savedOf(cur.value),
-      { readOnly: isReadOnly.value, busy: busy.value }) ?? '');
+    const submitReason = computed(() => {
+      if (reloading.value && !isReadOnly.value) return 'reloading the session…';
+      return submitProblem(draftOf(cur.value), savedOf(cur.value),
+        { readOnly: isReadOnly.value, busy: busy.value }) ?? '';
+    });
     const canSubmit = computed(() => submitReason.value === '');
 
     // ------------------------------------------------------------ the POST
@@ -293,6 +299,10 @@ export const ScoresTab = {
       }
     }
 
+    /** Who sits where in a group, to compare across a read. */
+    const seatsOf = (n) => (groupOf(n)?.players || [])
+      .map((p) => p.seed + ':' + p.user_id).sort().join();
+
     /** No `location.reload()` anywhere. That is coupling 3, broken. */
     async function bannerAction(action, g) {
       if (action === 'Retry') { await post(g, false); return; }
@@ -300,6 +310,7 @@ export const ScoresTab = {
         const shown = banner[g];
         shown.note = '';
         reloading.value = true;
+        const seated = new Map(session.groups.map((x) => [x.ordinal, seatsOf(x.ordinal)]));
         try {
           const s = await api.getSession(eventId.value);
           if (s) { applySession(s); pickGroup(); }
@@ -310,6 +321,9 @@ export const ScoresTab = {
           shown.note = said(err);
         } finally {
           reloading.value = false;
+          // Cells are keyed by seed, so a group the read re-seated is left for the button.
+          takeWaiting(waiting, null).filter((n) => seatsOf(n) === seated.get(n))
+            .forEach(maybeAuto);
         }
       }
     }
@@ -424,7 +438,7 @@ export const ScoresTab = {
           <span class="lm-dot" v-if="dirty(g.ordinal)"></span>
         </button>
         <span class="lm-sp"></span>
-        <button class="btn btn-secondary" type="button" :disabled="isReadOnly"
+        <button class="btn btn-secondary" type="button" :disabled="isReadOnly || reloading"
                 @click="clearAll">Clear all groups</button>
       </div>
 
@@ -437,7 +451,7 @@ export const ScoresTab = {
         <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
         <span v-if="banner[cur].code" class="lm-code">{{ banner[cur].code }}</span>
         <button v-for="a in banner[cur].actions" :key="a" class="btn btn-secondary"
-                type="button" :disabled="reloading"
+                type="button" :disabled="reloading || (busy && a === 'Reload session')"
                 @click="bannerAction(a, banner[cur].group)">{{ a }}</button>
       </div>
 
@@ -474,7 +488,7 @@ export const ScoresTab = {
         <span class="lm-saved" v-else-if="dirty(cur)">unsaved changes</span>
         <span class="lm-saved" v-if="entered(cur) === total && !dirty(cur)">saved · complete</span>
         <span class="lm-sp"></span>
-        <button class="btn btn-secondary" type="button" :disabled="isReadOnly"
+        <button class="btn btn-secondary" type="button" :disabled="isReadOnly || reloading"
                 @click="clearGroup(cur)">Clear this group</button>
       </div>
     </div>
