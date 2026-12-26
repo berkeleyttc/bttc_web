@@ -263,10 +263,12 @@ export function errorOf(err) {
 
 /**
  * What a dropped connection proves, and no more. A write may have landed before its reply
- * was lost, so the honest word is "may"; a read never saves anything.
+ * was lost, so the honest word is "may"; a read never saves anything, and nor does taking
+ * the lease.
  */
-function noConnection(method, auth) {
+function noConnection(method, auth, lease) {
   if (!auth) return 'No connection to the server.';           // the sign-in
+  if (lease) return 'No connection to the server, so the lease was not confirmed. Try again in a moment.';
   return method === 'GET' ? 'Could not load — no connection to the server.'
     : 'No connection — this may not have been saved.';
 }
@@ -276,8 +278,9 @@ function noConnection(method, auth) {
  * reached the site, and no answer came from the server. Either can follow a connection that
  * dropped after the server received a write, so a write is still only "may".
  */
-function noAnswer(method, auth) {
+function noAnswer(method, auth, lease) {
   if (!auth) return 'The server is not answering. Try again in a moment.';        // the sign-in
+  if (lease) return 'The server is not answering, so the lease was not confirmed. Try again in a moment.';
   return method === 'GET' ? 'Could not load — the server is not answering. Try again in a moment.'
     : 'The server is not answering — this may not have been saved. Try again in a moment.';
 }
@@ -418,10 +421,11 @@ export function createClient({
   let writesSettled = 0;
 
   /**
-   * `list` names an array the reply must have.
+   * `list` names an array the reply must have. `lease` marks the two calls that take the
+   * lease, which save nothing.
    */
   async function request(method, path,
-    { body, auth = true, gated = false, list = null } = {}) {
+    { body, auth = true, gated = false, lease = false, list = null } = {}) {
     const url = baseUrl + (gated ? withSessionId(path, getSessionId()) : path);
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -450,7 +454,7 @@ export function createClient({
       throw new ApiError({
         status: 0,
         code: null,
-        detail: noConnection(method, auth),
+        detail: noConnection(method, auth, lease),
         extras: { cause: String(err) },
       });
     } finally {
@@ -467,7 +471,7 @@ export function createClient({
       const err = unanswered
         ? new ApiError({ status: response.status,
                          code: parsed?.code === PROXY_ERROR ? PROXY_ERROR : null,
-                         detail: noAnswer(method, auth) })
+                         detail: noAnswer(method, auth, lease) })
         : toApiError(response.status, parsed);
       if (auth && isAuthExpired(err)) onAuthExpired();
       throw err;
@@ -477,7 +481,7 @@ export function createClient({
     const answered = list ? Array.isArray(parsed?.[list])
       : response.status === 204 || (parsed !== null && typeof parsed === 'object');
     if (!answered) {
-      throw new ApiError({ status: 0, code: null, detail: noAnswer(method, auth) });
+      throw new ApiError({ status: 0, code: null, detail: noAnswer(method, auth, lease) });
     }
     return parsed;
   }
@@ -537,10 +541,10 @@ export function createClient({
     // These three cannot be gated on holding the lease; they are how it is held.
     acquireLock: (eventId) =>
       request('POST', '/rr/lock',
-              { body: { ...ev(eventId), session_id: getSessionId() } }),
+              { lease: true, body: { ...ev(eventId), session_id: getSessionId() } }),
     takeoverLock: (eventId) =>
       request('POST', '/rr/lock/takeover',
-              { body: { ...ev(eventId), session_id: getSessionId() } }),
+              { lease: true, body: { ...ev(eventId), session_id: getSessionId() } }),
 
     // --- member creation (not gated: it touches no event) -------------------
     // Returns {user_id} and NO possible_duplicates -- the duplicate warning is

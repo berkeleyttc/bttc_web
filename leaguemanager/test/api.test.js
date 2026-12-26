@@ -608,6 +608,32 @@ describe('a success that is not the API answering', () => {
   });
 });
 
+describe('taking the lease saves nothing, and its failure says so', () => {
+  const calls = [(c) => c.acquireLock(9), (c) => c.takeoverLock(9)];
+  const said = (client, call) => call(client).then(() => null, (e) => e.message);
+
+  it('when the server is not answering', async () => {
+    const proxy = { status: 500, body: { code: PROXY_ERROR, message: 'x' } };
+    for (const reply of [proxy, { status: 502, raw: '<html>' }, { status: 200, raw: '<html>' }]) {
+      for (const call of calls) {
+        assert.equal(await said(harness(reply).client, call),
+          'The server is not answering, so the lease was not confirmed. Try again in a moment.');
+      }
+    }
+  });
+
+  it('when the connection drops', async () => {
+    const client = createClient({
+      fetchImpl: async () => { throw new TypeError('Failed to fetch'); },
+      getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+    });
+    for (const call of calls) {
+      assert.equal(await said(client, call),
+        'No connection to the server, so the lease was not confirmed. Try again in a moment.');
+    }
+  });
+});
+
 /** Every request waits until the test answers it. */
 function heldHarness() {
   const calls = [];

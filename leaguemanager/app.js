@@ -172,9 +172,12 @@ const Shell = {
 
     const thisTab = () => ({ user_id: lock.userId, session_id: lock.sessionId });
 
+    /** The lease was granted, but not the evening to edit. The next poll reads it again. */
+    const eveningUnread = ref(false);
+
     /** Every lock reply after the cold load comes through here. See `settleLease`. */
-    function settleLock(payload) {
-      return settleLease({
+    async function settleLock(payload) {
+      const settled = await settleLease({
         prev: lock.holder,
         payload,
         me: thisTab(),
@@ -183,6 +186,9 @@ const Shell = {
         },
         apply: applyLock,
       });
+      eveningUnread.value = !settled;
+      if (!settled) leaseError.value = '';     // whatever it said, the lease was granted
+      return settled;
     }
 
     /**
@@ -264,7 +270,7 @@ const Shell = {
       // whether to take the lease FROM SOMEONE. There is nobody to decide about here,
       // and leaving the app read-only behind a *Take the lease* button for a lease
       // nobody holds is a click that asks a question with one answer. A race loser
-      // gets 409 LEASE_HELD, which `acquireLease` already absorbs.
+      // gets 409 LEASE_HELD: `acquireLease` shows who holds it, and the throw is dropped.
       //
       // **`yielded` is what stops this eating the handover it just performed.** When we
       // release early for a waiting challenger the lease is briefly unheld, and without
@@ -499,6 +505,7 @@ const Shell = {
       if (!m) return false;
       members.all = m.members || [];
       members.loaded = true;
+      fatal.value = '';
       return true;
     }
 
@@ -603,6 +610,9 @@ const Shell = {
     const leaseBanner = computed(() => {
       if (!isReadOnly.value) return null;
       if (!lock.holder) {
+        if (eveningUnread.value) {
+          return 'The editor lease is yours, but the evening could not be loaded. Trying again…';
+        }
         return lock.yielded
           ? 'You handed the session over. This tab is read-only until you take it back.'
           : 'You do not hold the editor lease. Take it to make changes.';
