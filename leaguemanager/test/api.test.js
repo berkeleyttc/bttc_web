@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
   ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, errorOf,
-  rereadAfterSave,
+  rereadAfterSave, PROXY_ERROR,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
@@ -448,6 +448,43 @@ describe('an expired login is handled once, for every call', () => {
                          expiring({ code: 'LEASE_REQUIRED', detail: 'x' }, 409)]) {
       await assert.rejects(other.client.getSession());
       assert.equal(other.raised(), 0);
+    }
+  });
+});
+
+describe('PROXY_ERROR -- the site is reached and the server is not', () => {
+  const down = () => harness({ status: 500, body: {
+    error: 'Service temporarily unavailable', code: 'PROXY_ERROR',
+    message: 'connect ECONNREFUSED 10.0.0.7:8080' } });
+
+  const said = async (call) => {
+    let out;
+    await assert.rejects(call(down().client), (e) => { out = e; return true; });
+    assert.equal(out.code, PROXY_ERROR);
+    assert.equal(out.status, 500);
+    assert.doesNotMatch(JSON.stringify([out.message, errorOf(out), out.extras]), /ECONNREFUSED|10\.0/);
+    assert.equal(out.remedy, null, 'the sentence depends on the call, so it is the detail');
+    return out.message;
+  };
+
+  it('is not one of the codes mirrored from errors.py', () => {
+    assert.equal(WIRE_CODES[PROXY_ERROR], undefined);
+  });
+
+  it('a sign-in says the server is not answering', async () => {
+    assert.equal(await said((c) => c.login('4085551212', '482913')),
+      'The server is not answering. Try again in a moment.');
+  });
+
+  it('a read says it could not load', async () => {
+    assert.equal(await said((c) => c.getSession()),
+      'Could not load — the server is not answering. Try again in a moment.');
+  });
+
+  it('a write says only that it may not have been saved', async () => {
+    for (const call of [(c) => c.submitScores(3, []), (c) => c.createMember({})]) {
+      assert.equal(await said(call),
+        'The server is not answering — this may not have been saved. Try again in a moment.');
     }
   });
 });

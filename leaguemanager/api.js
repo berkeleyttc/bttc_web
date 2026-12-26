@@ -208,6 +208,13 @@ export function remedyFor(code) {
 export const LEASE_LOST = 'LEASE_LOST';
 
 /**
+ * The proxy's own code, for a request it could not complete with the API. It is not in
+ * `errors.py`, so it is not in `WIRE_CODES`, and it has no fixed remedy: what it means
+ * depends on the call. See `noAnswer`.
+ */
+export const PROXY_ERROR = 'PROXY_ERROR';
+
+/**
  * A failed call.  `code` is `null` for the three body shapes that carry none.
  *
  * `extras` holds the per-code top-level fields `api_error(**extra)` merges into the
@@ -257,6 +264,17 @@ function noConnection(method, auth) {
   if (!auth) return 'No connection to the server.';           // the sign-in
   return method === 'GET' ? 'Could not load — no connection to the server.'
     : 'No connection — this may not have been saved.';
+}
+
+/**
+ * `noConnection`'s counterpart for `PROXY_ERROR`: this device reached the site, and the
+ * site got no answer from the server. The proxy says the same when the connection drops
+ * after the server received a write, so a write is still only "may".
+ */
+function noAnswer(method, auth) {
+  if (!auth) return 'The server is not answering. Try again in a moment.';        // the sign-in
+  return method === 'GET' ? 'Could not load — the server is not answering. Try again in a moment.'
+    : 'The server is not answering — this may not have been saved. Try again in a moment.';
 }
 
 /**
@@ -392,7 +410,11 @@ export function createClient({
     }
     const parsed = await readBody(response);
     if (!response.ok) {
-      const err = toApiError(response.status, parsed);
+      // The proxy's `message` is left behind: it can name the server's internal address.
+      const err = parsed && parsed.code === PROXY_ERROR
+        ? new ApiError({ status: response.status, code: PROXY_ERROR,
+                         detail: noAnswer(method, auth) })
+        : toApiError(response.status, parsed);
       if (auth && isAuthExpired(err)) onAuthExpired();
       throw err;
     }
