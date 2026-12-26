@@ -10,9 +10,19 @@
  * writes sets the one to compare with.
  */
 
-/** The state after reading the roster, or after a write of our own. */
+/** The state after reading the whole roster, or after a write that returned it. */
 export function afterRosterRead(length) {
   return { count: length, updatedAt: null, seenAt: null };
+}
+
+/**
+ * The state after a write that returned one row, such as a fee or flag toggle. The rest of
+ * the roster was not re-read, so a change already seen still stands. Otherwise the next
+ * poll sets the time to compare with, because our write moved it.
+ */
+export function afterRowWrite(state) {
+  if (state.updatedAt !== state.seenAt) return state;
+  return { count: state.count, updatedAt: null, seenAt: null };
 }
 
 /** The state after a lock reply. The acquire and takeover replies carry no roster. */

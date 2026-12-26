@@ -8,9 +8,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { afterRosterRead, observeRoster, rosterDrift } from '../roster-drift.js';
+import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from '../roster-drift.js';
 
-const T1 = '2026-08-24T18:05:00', T2 = '2026-08-24T18:20:00';
+const T1 = '2026-08-24T18:05:00', T2 = '2026-08-24T18:20:00', T3 = '2026-08-24T18:21:00';
 
 /** A desk that read `loaded` players and has polled once, seeing the same roster. */
 const settled = (loaded) => observeRoster(afterRosterRead(loaded),
@@ -51,6 +51,30 @@ describe('the roster moved under the desk', () => {
     const own = afterRosterRead(61);
     assert.equal(rosterDrift(own, 61), null);
     assert.equal(text(own, 61, 61, T2), null);
+  });
+
+  it('keeps a standing notice when the desk toggles a fee or a flag', () => {
+    // The toggle re-reads one row, so the player who registered is still missing.
+    const early = observeRoster(afterRosterRead(60), { roster_count: 61, roster_updated_at: T1 });
+    const late = observeRoster(settled(60), { roster_count: 61, roster_updated_at: T2 });
+    for (const moved of [early, late]) {
+      const after = afterRowWrite(moved);
+      assert.match(rosterDrift(after, 60), /^1 player/, 'at once');
+      assert.match(text(after, 60, 61, T3), /^1 player/, 'and after the next poll');
+    }
+  });
+
+  it('keeps it when only the time had moved, one player leaving as another joined', () => {
+    const swapped = observeRoster(settled(60), { roster_count: 60, roster_updated_at: T2 });
+    const after = afterRowWrite(swapped);
+    assert.match(rosterDrift(after, 60), /changed/);
+    assert.match(text(after, 60, 60, T3), /changed/);
+  });
+
+  it('says nothing about the toggle itself', () => {
+    const after = afterRowWrite(settled(60));
+    assert.equal(rosterDrift(after, 60), null);
+    assert.equal(text(after, 60, 60, T2), null);
   });
 
   it('ignores a lock reply that carries no roster (an acquire, a takeover)', () => {

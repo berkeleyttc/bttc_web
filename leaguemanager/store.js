@@ -28,7 +28,7 @@ const { reactive, computed } = window.Vue;
 
 import { shadowFromSession, reseedDrafts } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
-import { afterRosterRead, observeRoster, rosterDrift } from './roster-drift.js';
+import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -109,10 +109,15 @@ export function applyRosterWrite(payload) {
 
 /**
  * The roster on screen is the server's as of now. Called after every read and after every
- * roster write of our own, which moves the server's timestamp and is not news.
+ * roster write that returned the whole roster.
  */
-export function rosterIsCurrent() {
+function rosterIsCurrent() {
   lock.roster = afterRosterRead(session.roster.length);
+}
+
+/** One row was written and returned; the rest of the roster was not re-read. */
+export function rosterRowWritten() {
+  lock.roster = afterRowWrite(lock.roster);
 }
 
 /**

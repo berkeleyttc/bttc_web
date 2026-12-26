@@ -41,7 +41,7 @@ const { ref, reactive, computed } = window.Vue;
 import { api } from '../client.js';
 import { errorOf, rereadAfterSave } from '../api.js';
 import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui,
-  rosterIsCurrent, rosterNotice } from '../store.js';
+  rosterRowWritten, rosterNotice } from '../store.js';
 import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
 import { nameKey, compareNameKeys } from '../draw.js';
 // Both form shapes and the PIN rule live outside this file so `node --test` can reach
@@ -312,7 +312,7 @@ export const RosterTab = {
       if (body && body.row) {
         Object.assign(row, body.row);
         if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
-        rosterIsCurrent();
+        rosterRowWritten();
       }
     }
 
@@ -322,7 +322,7 @@ export const RosterTab = {
       if (body && body.row) {
         Object.assign(row, body.row);
         if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
-        rosterIsCurrent();
+        rosterRowWritten();
       }
     }
 
