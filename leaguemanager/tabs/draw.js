@@ -147,7 +147,7 @@ export const DrawTab = {
      * the browser -- while four separate messages told the operator to do it anyway
      * (`api.js:93` RATING_MOVED, `api.js:95` ROSTER_MISMATCH, `roster.js` after a
      * removal, and `store.js`'s `redrawBanner`, which disables PRINTING until the draw is
-     * re-run). A walk-in arriving after commit had no way out of that.
+     * re-run, or play starts). A walk-in arriving after commit had no way out of that.
      *
      * Legacy has the affordance: `ChangesLockedOut` is a toggle, and unlocking re-enables
      * the solutions combo and Discard (`Form1.cs:979-1030`).
@@ -156,6 +156,8 @@ export const DrawTab = {
 
     /** Any score at all arms the server's `SCORES_EXIST` refusal. */
     const scoresExist = computed(() => session.matches.length > 0);
+    const STARTED_REASON = 'Play has started, so the draw stays as it is. Clear all scores on '
+      + 'the Scores tab only to start the night over.';
 
     /**
      * A night is rated once: the server refuses a re-draw after results with
@@ -416,7 +418,7 @@ export const DrawTab = {
     //
     // Against the COMMITTED seats once frozen, which is what makes the walk-in case
     // legible: the roster grew, the stored draw does not seat them, and they show up here
-    // rather than only in `store.js`'s app-level `redrawBanner`.
+    // rather than only in `app.js`'s banner above the tabs.
     const unassigned = computed(() => {
       const seated = frozen.value
         ? new Set(session.groups.flatMap((g) => g.players.map((p) => p.user_id)))
@@ -591,9 +593,10 @@ export const DrawTab = {
      * only that seats exist and 409s `DRAW_MISSING` otherwise. The button now says before
      * the click what the server would have said after it.
      *
-     * **The gate is `tabs/printing.js:112`, not something new.** Printing and publishing
-     * are the two ways tonight's groups reach an audience, and a draw too stale to print
-     * is too stale to put on the club's website -- `redrawBanner` is the shared test. The
+     * **The gate is `canPrint` in `tabs/printing.js`, not something new.** Printing and
+     * publishing are the two ways tonight's groups reach an audience, and a draw too stale
+     * to print is too stale to put on the club's website -- `redrawBanner` is the shared
+     * test, and it lets both through once play has started. The
      * reason strings are shared too, so the two refusals cannot come to disagree.
      *
      * **`unlocked` is deliberately NOT in here.** A re-draw in progress is client-side
@@ -699,7 +702,7 @@ export const DrawTab = {
       tableCount, promotionGap, solutionIndex, solutions, curated, summary,
       rows, unassigned, moveOptions, onMove, problems, blocking, canCommit,
       commit, discard, players,
-      frozen, scoresExist, appliedReason, unsentScores, redraw, unlocked,
+      frozen, scoresExist, STARTED_REASON, appliedReason, unsentScores, redraw, unlocked,
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
@@ -713,10 +716,7 @@ export const DrawTab = {
     <span class="lm-who">
       The draw is committed and the event is closed to public registration.
       <template v-if="appliedReason">{{ appliedReason }}</template>
-      <template v-else-if="scoresExist">
-        Scores have been entered, so it can no longer be re-run — clear those groups on the
-        Scores tab first.
-      </template>
+      <template v-else-if="scoresExist">{{ STARTED_REASON }}</template>
       <template v-else>Re-draw below to change it.</template>
     </span>
   </div>
@@ -781,10 +781,7 @@ export const DrawTab = {
                the 409: SCORES_EXIST stays the authority, and a score entered in another
                tab between this render and the click still lands there. -->
           <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
-          <p v-else-if="scoresExist" class="lm-reason">
-            Scores have already been entered, so the draw cannot be re-run. Clear those
-            groups on the Scores tab first.
-          </p>
+          <p v-else-if="scoresExist" class="lm-reason">{{ STARTED_REASON }}</p>
           <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <span class="tag tag-accent"
                 style="margin-top:12px;display:inline-block">Draw committed</span>
@@ -796,10 +793,7 @@ export const DrawTab = {
             {{ busy ? 'Committing…' : (drawCommitted ? 'Re-commit draw' : 'Commit draw') }}
           </button>
           <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
-          <p v-else-if="scoresExist" class="lm-reason">
-            Scores have already been entered, so the draw cannot be re-run. Clear those
-            groups on the Scores tab first.
-          </p>
+          <p v-else-if="scoresExist" class="lm-reason">{{ STARTED_REASON }}</p>
           <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <p v-for="p in blocking" :key="p" class="lm-reason">{{ p }}</p>
           <p v-for="p in problems" :key="'w' + p" class="lm-saved"

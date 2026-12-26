@@ -29,7 +29,7 @@ const { reactive, computed } = window.Vue;
 import { shadowFromSession, reseedDrafts } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
-import { drawOutOfDate } from './draw-seats.js';
+import { drawOutOfDate, rosterChangedInPlay } from './draw-seats.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -287,7 +287,11 @@ export const staleBanner = computed(() => (session.resultsStale
 
 /**
  * Ticket 15's `remedy: "redraw"`, in the same shape. It also satisfies `#45` one level
- * up: the disabled print button says why.
+ * up: the disabled print button says why. It is null once play has started.
  */
 export const redrawBanner = computed(() => (session.drawCommitted
-  ? drawOutOfDate(session.groups, session.roster) : null));
+  ? drawOutOfDate(session) : null));
+
+/** What stands in `redrawBanner`'s place once play has started. It disables nothing. */
+export const rosterChangedNotice = computed(() => (session.drawCommitted
+  ? rosterChangedInPlay(session) : null));

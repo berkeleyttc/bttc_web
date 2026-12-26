@@ -34,7 +34,7 @@ import {
 } from './persist.js';
 import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
-  isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner,
+  isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner, rosterChangedNotice,
 } from './store.js';
 import { nextPollDelay, settleLease, takeoverReply } from './lock-cadence.js';
 import { unsentGroups, unsentDraft } from './score-entry.js';
@@ -736,7 +736,7 @@ const Shell = {
       TABS, booted, phone, pin, signingIn, operator, fatal,
       operatorName,
       ui, session, lock, isReadOnly, drawCommitted, takingOver, leaseUnheld,
-      staleBanner, redrawBanner, leaseBanner, handoverBanner, holderName,
+      staleBanner, redrawBanner, rosterChangedNotice, leaseBanner, handoverBanner, holderName,
       holderIsMe, takeoverPending, countdown, leaseError,
       signIn, signOut, selectTab, takeover,
       remedyFor, LEASE_LOST,
@@ -780,6 +780,10 @@ const Shell = {
         <div v-if="redrawBanner" class="lm-banner">
           <span class="lm-who">{{ redrawBanner }}</span>
           <button class="btn btn-secondary" @click="selectTab('draw')">Go to Draw List</button>
+        </div>
+        <!-- No button: there is nothing to do on Draw List once play has started. -->
+        <div v-if="rosterChangedNotice" class="lm-banner">
+          <span class="lm-who">{{ rosterChangedNotice }}</span>
         </div>
         <!-- The INCUMBENT side, and it is a fourth banner. 'store.js' and 'app.css'
              both record ticket 28 Q10 declining a third; this reopens that knowingly,
