@@ -316,11 +316,15 @@ export const RosterTab = {
         ? { user_id: row.user_id, status: 'pending' }
         : { user_id: row.user_id, status: 'confirmed', payment_method: method };
       const body = await run(() => api.updateRosterRow(patch, eventId.value));
-      if (body && body.row) {
-        Object.assign(row, body.row);
-        if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
-        rosterRowWritten();
-      }
+      if (body && body.row) writeRow(body);
+    }
+
+    /** By id: a session read while the save was out replaces the row that was clicked. */
+    function writeRow(body) {
+      const current = session.roster.find((r) => r.user_id === body.row.user_id);
+      if (current) Object.assign(current, body.row);
+      if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
+      rosterRowWritten();
     }
 
     /**
@@ -331,9 +335,7 @@ export const RosterTab = {
       const body = await run(() => api.updateRosterRow(
         { user_id: row.user_id, [field]: !row[field] }, eventId.value));
       if (body && body.row) {
-        Object.assign(row, body.row);
-        if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
-        rosterRowWritten();
+        writeRow(body);
       } else {
         const stored = rosterById.value.get(row.user_id);
         box.checked = !!(stored && stored[field]);
