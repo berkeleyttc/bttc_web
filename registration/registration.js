@@ -1,5 +1,5 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber
+// Utilities loaded from bttc-utils.js: getErrorMessage, getWireErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber
 
 const { createApp, ref, computed, onMounted, watch } = Vue;
 
@@ -76,7 +76,7 @@ const CapacityBanner = {
       if (!this.capacity.eventOpen) {
         return 'capacity-closed';
       }
-      return this.capacity.isAtCapacity ? 'capacity-full' : 'capacity-available';
+      return this.capacity.joinsWaitlist ? 'capacity-full' : 'capacity-available';
     },
     lastUpdatedText() {
       return this.formatLastUpdated(this.lastUpdated);
@@ -92,6 +92,9 @@ const CapacityBanner = {
       </div>
       <div v-else-if="capacity.isAtCapacity">
         🔴 Registration is FULL
+      </div>
+      <div v-else-if="capacity.joinsWaitlist">
+        🟡 New registrations join the waitlist
       </div>
       <div v-else>
         🟢 {{ capacity.spotsAvailable }} spots available
@@ -159,21 +162,10 @@ const setEventMetadataCache = (eventDate, eventType) => {
   }
 };
 
-// Cache roster data (shared with roster-vue.js)
-const setRosterCache = (rosterData, capacityData) => {
-  try {
-    const cacheEntry = {
-      data: {
-        roster: rosterData,
-        capacity: capacityData
-      },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(ROSTER_CACHE_KEY, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
-  }
-};
+// `setRosterCache` used to live here. It had ZERO call sites and it was wrong: it wrote
+// `{roster, capacity}` and omitted `waitlist`, which roster.js:302 reads back out of the
+// same key -- so the first caller to wire it up would have rendered an empty waitlist.
+// Deleted rather than fixed, since nothing wants it. Ticket 28 Q2.
 
 // Clear roster cache to force fresh fetch (called after registration/unregistration)
 const clearRosterCache = () => {
@@ -495,7 +487,7 @@ const PaymentInfo = {
 const PlayerList = {
   props: {
     players: Array,        // Array of player objects from search
-    capacity: Object,      // Capacity info: { isAtCapacity, confirmedCount, playerCap, spotsAvailable, waitlistCount }
+    capacity: Object,      // Capacity info: { isAtCapacity, joinsWaitlist, confirmedCount, playerCap, spotsAvailable, waitlistCount }
     capacityLastUpdated: Number,  // Timestamp when capacity was last fetched (optional)
     devOverride: Boolean  // If true, bypasses all day/time constraints
   },
@@ -636,7 +628,7 @@ const PlayerList = {
               class="confirm-btn" 
               @click="registerPlayer(index)"
             >
-              {{ capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
+              {{ capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
             </button>
             <span class="token-error" v-if="player.registerError">{{ player.registerError }}</span>
           </div>
@@ -751,7 +743,7 @@ const RegistrationDialog = {
   template: `
     <div v-if="show" class="dialog-overlay" @click="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">{{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Complete Registration' }}</div>
+        <div class="dialog-title">{{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Complete Registration' }}</div>
 
         <!-- Success Message -->
         <div v-if="successMessage" class="dialog-message dialog-message-success">
@@ -851,7 +843,7 @@ const RegistrationDialog = {
             :class="{ 'dialog-btn-disabled': !waiverAccepted }"
             @click.stop="handleConfirm"
           >
-            {{ capacity && capacity.isAtCapacity ? 'Join Waitlist' : 'Register' }}
+            {{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
           </button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
@@ -994,6 +986,7 @@ const RegistrationApp = {
     const registrationOpen = ref(false);        // Whether registration is currently open
     const capacity = ref({
       isAtCapacity: false,                       // Whether event is at capacity
+      joinsWaitlist: false,                     // Full, or an open seat that belongs to someone waiting
       confirmedCount: 0,                        // Number of confirmed registrations
       playerCap: fallbackPlayerCap,             // Maximum capacity
       spotsAvailable: 0,                        // Available spots
@@ -1268,6 +1261,7 @@ const RegistrationApp = {
       
       const updatedCapacity = {
         isAtCapacity: !!capacityData.roster_full,
+        joinsWaitlist: !!capacityData.roster_full || Number(capacityData.waitlist_count || 0) > 0,
         confirmedCount: Number(capacityData.confirmed_count || 0),
         playerCap: Number(capacityData.player_cap || defaultPlayerCap),
         spotsAvailable: Number(capacityData.spots_available || 0),
@@ -1445,59 +1439,59 @@ const RegistrationApp = {
         const response = await fetch(url, fetchOptions);
         const result = await handleApiResponse(response);
         
-        if (result.success) {
-          // Check if player was added to waitlist
-          const onWaitlist = result.on_waitlist || false;
-          const waitlistPosition = result.waitlist_position || null;
-          registrationSuccessOnWaitlist.value = onWaitlist;
-          
-          if (onWaitlist) {
-            // Player added to waitlist
-            const positionText = waitlistPosition ? ` Position #${waitlistPosition}` : '';
-            registrationSuccessMessage.value = `You're on the waitlist!${positionText}`;
-          } else {
-            // Player registered normally
-            registrationSuccessMessage.value = result.message || 'Registration completed successfully!';
-          }
-          
-          // Update local state
-          if (players.value[index]) {
-            if (onWaitlist) {
-              // On waitlist: is_registered = true, is_on_waitlist = true
-              players.value[index].is_registered = true;
-              players.value[index].is_on_waitlist = true;
-              players.value[index].waitlist_position = waitlistPosition;
-              players.value[index].status = 'waitlist';
-            } else {
-              // On roster: is_registered = true, is_on_waitlist = false
-              players.value[index].is_registered = true;
-              players.value[index].is_on_waitlist = false;
-              players.value[index].waitlist_position = null;
-              // A new registration always starts unpaid, so the list row shows
-              // the payment block without waiting for a fresh lookup.
-              players.value[index].status = 'pending';
-            }
-            // Clear any error fields
-            players.value[index].registerError = '';
-            players.value[index].unregisterError = '';
-          }
-          
-          // Extract capacity from registration response (new API always includes capacity)
-          if (result.capacity) {
-            updateCapacityFromResponse(result.capacity);
-          }
-          
-          // Clear roster cache to force fresh fetch when viewing roster
-          clearRosterCache();
-          
-          error.value = '';
-          // Don't close the dialog - let user see success message and click Close button
+        // Ticket 28 Q2: a 200 IS the success signal now. A refusal arrives as a status
+        // code plus a `code` and is thrown by handleApiResponse, so it lands in the
+        // catch below -- there is no `else` arm to reach.
+        // Check if player was added to waitlist
+        const onWaitlist = result.on_waitlist || false;
+        const waitlistPosition = result.waitlist_position || null;
+        registrationSuccessOnWaitlist.value = onWaitlist;
+        
+        if (onWaitlist) {
+          // Player added to waitlist
+          const positionText = waitlistPosition ? ` Position #${waitlistPosition}` : '';
+          registrationSuccessMessage.value = `You're on the waitlist!${positionText}`;
         } else {
-          registrationErrorMessage.value = result.message || 'Registration failed. Please try again.';
+          // Player registered normally
+          registrationSuccessMessage.value = result.message || 'Registration completed successfully!';
         }
+        
+        // Update local state
+        if (players.value[index]) {
+          if (onWaitlist) {
+            // On waitlist: is_registered = true, is_on_waitlist = true
+            players.value[index].is_registered = true;
+            players.value[index].is_on_waitlist = true;
+            players.value[index].waitlist_position = waitlistPosition;
+            players.value[index].status = 'waitlist';
+          } else {
+            // On roster: is_registered = true, is_on_waitlist = false
+            players.value[index].is_registered = true;
+            players.value[index].is_on_waitlist = false;
+            players.value[index].waitlist_position = null;
+            // A new registration always starts unpaid, so the list row shows
+            // the payment block without waiting for a fresh lookup.
+            players.value[index].status = 'pending';
+          }
+          // Clear any error fields
+          players.value[index].registerError = '';
+          players.value[index].unregisterError = '';
+        }
+        
+        // Extract capacity from registration response (new API always includes capacity)
+        if (result.capacity) {
+          updateCapacityFromResponse(result.capacity);
+        }
+        
+        // Clear roster cache to force fresh fetch when viewing roster
+        clearRosterCache();
+        
+        error.value = '';
+        // Don't close the dialog - let user see success message and click Close button
       } catch (err) {
-        const friendlyMessage = getErrorMessage(err, 'registration');
-        registrationErrorMessage.value = friendlyMessage;
+        // ALREADY_REGISTERED / EVENT_CLOSED / PLAYER_NOT_FOUND get the player-voiced
+        // sentence; everything else keeps the support-contact wording it has today.
+        registrationErrorMessage.value = getWireErrorMessage(err, 'registration');
       }
     };
 
@@ -1532,36 +1526,33 @@ const RegistrationApp = {
 
         const result = await handleApiResponse(response);
         
-        if (result.success) {
-          // Set success message instead of alert
-          unregistrationSuccessMessage.value = result.message || 'Unregistration completed successfully!';
-          
-          // Update local state - player is no longer registered (not on roster or waitlist)
-          if (players.value[index]) {
-            players.value[index].is_registered = false;
-            players.value[index].is_on_waitlist = false;
-            players.value[index].waitlist_position = null;
-            players.value[index].status = null;
-            // Clear any error fields
-            players.value[index].registerError = '';
-            players.value[index].unregisterError = '';
-          }
-          
-          // Extract capacity from unregistration response (new API always includes capacity)
-          if (result.capacity) {
-            updateCapacityFromResponse(result.capacity);
-          }
-          
-          // Clear roster cache to force fresh fetch when viewing roster
-          clearRosterCache();
-          
-          // Don't close the dialog - let user see success message and click Close button
-        } else {
-          unregistrationErrorMessage.value = result.message || 'Unregistration failed. Please try again.';
+        // Ticket 28 Q2: see confirmRegistration -- a refusal is thrown, not returned.
+        // Set success message instead of alert
+        unregistrationSuccessMessage.value = result.message || 'Unregistration completed successfully!';
+        
+        // Update local state - player is no longer registered (not on roster or waitlist)
+        if (players.value[index]) {
+          players.value[index].is_registered = false;
+          players.value[index].is_on_waitlist = false;
+          players.value[index].waitlist_position = null;
+          players.value[index].status = null;
+          // Clear any error fields
+          players.value[index].registerError = '';
+          players.value[index].unregisterError = '';
         }
+        
+        // Extract capacity from unregistration response (new API always includes capacity)
+        if (result.capacity) {
+          updateCapacityFromResponse(result.capacity);
+        }
+        
+        // Clear roster cache to force fresh fetch when viewing roster
+        clearRosterCache();
+        
+        // Don't close the dialog - let user see success message and click Close button
       } catch (err) {
-        const friendlyMessage = getErrorMessage(err, 'unregistration');
-        unregistrationErrorMessage.value = friendlyMessage;
+        // NOT_REGISTERED / EVENT_CLOSED / INVALID_PIN / PLAYER_NOT_FOUND.
+        unregistrationErrorMessage.value = getWireErrorMessage(err, 'unregistration');
       }
     };
 
