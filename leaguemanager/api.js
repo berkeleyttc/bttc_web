@@ -99,7 +99,7 @@ export const WIRE_CODES = Object.freeze({
   ROSTER_MISMATCH: { status: 409, remedy:
     'The roster is not what this draw was built from. Refresh the roster first, then check the draw and commit again.' },
   SCORES_EXIST: { status: 409, remedy:
-    'Scores have already been entered, so the draw cannot be re-run. Clear those groups first.' },
+    'Play has started, so the draw stays as it is. Clear all scores on the Scores tab only to start the night over.' },
   RESULTS_APPLIED: { status: 409, remedy:
     'Results have already been applied, so the draw cannot be re-run. Correct the scores, then run Generate Results again.' },
   GROUP_TABLES_INVALID: { status: 409, remedy:

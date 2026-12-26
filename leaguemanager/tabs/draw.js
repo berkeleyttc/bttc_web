@@ -149,7 +149,7 @@ export const DrawTab = {
      * `RESULTS_APPLIED`s once results are applied). The tab
      * used to disable every control on `drawCommitted`, which made that impossible from
      * the browser -- while four separate messages told the operator to do it anyway
-     * (`api.js:93` RATING_MOVED, `api.js:95` ROSTER_MISMATCH, `roster.js` after a
+     * (`api.js`'s RATING_MOVED and ROSTER_MISMATCH, `roster.js` after a
      * removal, and `store.js`'s `redrawBanner`, which disables PRINTING until the draw is
      * re-run, or play starts). A walk-in arriving after commit had no way out of that.
      *
@@ -617,7 +617,7 @@ export const DrawTab = {
 
     /**
      * `Publish brackets` lives here rather than on Finalize because the server's own gate
-     * for it is the DRAW, not the results: `_gate` (`rr_publish_service.py:317-344`) asks
+     * for it is the DRAW, not the results: `_gate` (`rr_publish_service.py`) asks
      * only that seats exist and 409s `DRAW_MISSING` otherwise. The button now says before
      * the click what the server would have said after it.
      *
@@ -679,7 +679,7 @@ export const DrawTab = {
         links: down ? [] : linksFor('brackets', rec),
         // `at` first: the PERSISTED record carries only `at`, the POST response carries
         // both. See `publish.js`'s `isTakenDown` -- reading `published_at` alone left this
-        // column blank on every cold load. `finalize.js:243` reads the same pair.
+        // column blank on every cold load. `finalize.js`'s `rows` reads the same pair.
         at: rec.at || rec.published_at, sha: noChanges ? null : rec.commit_sha,
         written: rec.files_written, deleted: rec.files_deleted,
         skipped: down ? null : skippedNote(rec),
@@ -892,11 +892,11 @@ export const DrawTab = {
                  moved, "the published brackets show the earlier draw" would be false --
                  there is no page to be wrong -- so one line carries both facts. -->
             <span v-if="notice === 'down'" class="text-muted">
-              taken down since — publish again to put it back
+              taken down since<template v-if="canPublish"> — publish again to put it back</template>
             </span>
             <span v-if="notice === 'down-and-stale'" class="text-muted">
-              taken down since, and the draw has been committed again — publish again to
-              put it back with the current draw
+              taken down since, and the draw has been committed again<template
+                v-if="canPublish"> — publish again to put it back with the current draw</template>
             </span>
           </div>
           <p v-if="publishRow.skipped" class="lm-reason">{{ publishRow.skipped }}</p>
