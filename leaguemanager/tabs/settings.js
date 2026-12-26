@@ -42,6 +42,7 @@
 const { computed } = window.Vue;
 
 import { session, lock, isReadOnly } from '../store.js';
+import { requesterLabel } from '../lock-cadence.js';
 import { MAX_PLAYERS_PER_GROUP, MAX_SOLUTIONS_LISTED, NUM_TABLES, DISTRIBUTIONS } from '../draw.js';
 
 export const SettingsTab = {
@@ -80,7 +81,8 @@ export const SettingsTab = {
     const heldSince = computed(() => clockTime(lock.holder && lock.holder.acquired_at));
     const rosterChanged = computed(() => clockTime(lock.roster.updatedAt));
     const takeoverLabel = computed(() => (lock.takeoverRequestedBy
-      ? lock.takeoverRequestedBy.first_name + ' — granted at ' + clockTime(lock.grantAfter)
+      ? requesterLabel(lock.takeoverRequestedBy, { user_id: lock.userId, session_id: lock.sessionId })
+        + ' — granted at ' + clockTime(lock.grantAfter)
       : 'no'));
 
     return {

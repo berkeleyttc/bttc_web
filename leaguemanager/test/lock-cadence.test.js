@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import {
   nextPollDelay, isContended,
   LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS,
-  sameTab, becameHolder, settleLease, takeoverReply,
+  sameTab, becameHolder, settleLease, takeoverReply, requesterLabel,
 } from '../lock-cadence.js';
 
 /** A lease this tab holds, uncontested -- the state a whole evening is spent in. */
@@ -195,6 +195,18 @@ describe('a takeover request shows at once, not at the next poll', () => {
     assert.equal(p.grant_after, '2026-08-24T19:51:01Z');
     const lock = { holder, takeoverRequestedBy: p.takeover_requested_by };
     assert.equal(nextPollDelay({ lock }), LOCK_POLL_FAST_MS);
+  });
+
+  it('names this tab before any poll has said who the operator is', () => {
+    // A tab knows its own ids but not always its operator's name (a reload forgets it).
+    const p = takeoverReply({ granted: false, holder }, me);
+    assert.equal(requesterLabel(p.takeover_requested_by, me), 'This tab');
+    assert.equal(requesterLabel({ ...me, first_name: 'Ada', last_name: 'Example' }, me), 'This tab');
+  });
+
+  it('names anybody else, the same operator’s other tab included', () => {
+    const other = { user_id: 7, session_id: 'tab-b', first_name: 'Ada', last_name: 'Example' };
+    assert.equal(requesterLabel(other, me), 'Ada');
   });
 
   it('leaves no request standing once it is granted', () => {

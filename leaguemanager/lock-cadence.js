@@ -176,3 +176,8 @@ export function takeoverReply(body, me) {
     takeover_requested_by: body.granted ? null : me,
   };
 }
+
+/** Who is asking for the lease. `takeoverReply` records this tab by its ids alone, with no name. */
+export function requesterLabel(who, me) {
+  return sameTab(who, me) ? 'This tab' : who.first_name;
+}
