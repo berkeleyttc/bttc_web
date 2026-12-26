@@ -323,5 +323,5 @@ export function mergeLanded(matches, players, payload, deltas) {
 export function unsentProblem(draft, saved) {
   const g = unsentGroups(draft, saved);
   if (!g.length) return null;
-  return groupsNamed(g) + (g.length === 1 ? ' has' : ' have') + ' scores that were not submitted. Submit or clear them first.';
+  return groupsNamed(g) + (g.length === 1 ? ' has' : ' have') + ' scores that were not submitted.';
 }

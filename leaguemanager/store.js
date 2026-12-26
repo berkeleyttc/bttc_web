@@ -26,10 +26,10 @@
  */
 const { reactive, computed } = window.Vue;
 
-import { shadowFromSession, seatsOf, reseedDrafts, droppedNotice } from './score-entry.js';
+import { unsentGroups, shadowFromSession, seatsOf, reseedDrafts, droppedNotice } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
-import { drawOutOfDate, rosterChangedInPlay } from './draw-seats.js';
+import { drawOutOfDate, rosterChangedInPlay, playStarted } from './draw-seats.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -307,13 +307,24 @@ export const staleBanner = computed(() => (session.resultsStale
   ? 'Scores changed after results were generated. Re-run Generate Results on the Finalize tab.'
   : null));
 
+/** What `draw-seats.js` reads: the session, and whether this tab holds scores it has not sent. */
+const night = computed(() => ({
+  groups: session.groups,
+  roster: session.roster,
+  matches: session.matches,
+  resultsApplied: session.resultsApplied,
+  unsentScores: unsentGroups(drafts.scores, drafts.savedScores).length > 0,
+}));
+
+export const inPlay = computed(() => playStarted(night.value));
+
 /**
  * Ticket 15's `remedy: "redraw"`, in the same shape. It also satisfies `#45` one level
  * up: the disabled print button says why. It is null once play has started.
  */
 export const redrawBanner = computed(() => (session.drawCommitted
-  ? drawOutOfDate(session) : null));
+  ? drawOutOfDate(night.value) : null));
 
 /** What stands in `redrawBanner`'s place once play has started. It disables nothing. */
 export const rosterChangedNotice = computed(() => (session.drawCommitted
-  ? rosterChangedInPlay(session) : null));
+  ? rosterChangedInPlay(night.value) : null));

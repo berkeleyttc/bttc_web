@@ -160,8 +160,6 @@ export const DrawTab = {
 
     /** Any score at all arms the server's `SCORES_EXIST` refusal. */
     const scoresExist = computed(() => session.matches.length > 0);
-    const STARTED_REASON = 'Play has started, so the draw stays as it is. Clear all scores on '
-      + 'the Scores tab only to start the night over.';
 
     /**
      * A night is rated once: the server refuses a re-draw after results with
@@ -174,6 +172,18 @@ export const DrawTab = {
 
     /** Typed but unsent scores block it too, and only this tab knows about those. */
     const unsentScores = computed(() => unsentProblem(drafts.scores, drafts.savedScores));
+
+    /**
+     * Typed scores are play too. Starting the night over is mentioned only once the server
+     * holds a score.
+     */
+    const startedReason = computed(() => {
+      const stays = 'Play has started, so the draw stays as it is.';
+      if (scoresExist.value) {
+        return stays + ' Clear all scores on the Scores tab only to start the night over.';
+      }
+      return unsentScores.value ? stays : null;
+    });
 
     // ------------------------------------------------------------ solutions
 
@@ -730,7 +740,7 @@ export const DrawTab = {
       tableCount, promotionGap, solutionIndex, solutions, curated, summary,
       rows, unassigned, moveOptions, onMove, problems, blocking, canCommit,
       commit, discard, players,
-      frozen, scoresExist, STARTED_REASON, appliedReason, unsentScores, redraw, unlocked,
+      frozen, scoresExist, startedReason, appliedReason, unsentScores, redraw, unlocked,
       specText, specError, specNote, onSpecChange,
       SCOPE_LABEL, BUTTON_LABEL, tagClass,
       publishBusy, dryRun, canPublish, publishReason, publishesCommitted,
@@ -744,7 +754,7 @@ export const DrawTab = {
     <span class="lm-who">
       The draw is committed and the event is closed to public registration.
       <template v-if="appliedReason">{{ appliedReason }}</template>
-      <template v-else-if="scoresExist">{{ STARTED_REASON }}</template>
+      <template v-else-if="startedReason">{{ startedReason }}</template>
       <template v-else>Re-draw below to change it.</template>
     </span>
   </div>
@@ -809,7 +819,7 @@ export const DrawTab = {
                the 409: SCORES_EXIST stays the authority, and a score entered in another
                tab between this render and the click still lands there. -->
           <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
-          <p v-else-if="scoresExist" class="lm-reason">{{ STARTED_REASON }}</p>
+          <p v-else-if="startedReason" class="lm-reason">{{ startedReason }}</p>
           <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <span class="tag tag-accent"
                 style="margin-top:12px;display:inline-block">Draw committed</span>
@@ -821,7 +831,7 @@ export const DrawTab = {
             {{ busy ? 'Committing…' : (drawCommitted ? 'Re-commit draw' : 'Commit draw') }}
           </button>
           <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
-          <p v-else-if="scoresExist" class="lm-reason">{{ STARTED_REASON }}</p>
+          <p v-else-if="startedReason" class="lm-reason">{{ startedReason }}</p>
           <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
           <p v-for="p in blocking" :key="p" class="lm-reason">{{ p }}</p>
           <p v-for="p in problems" :key="'w' + p" class="lm-saved"

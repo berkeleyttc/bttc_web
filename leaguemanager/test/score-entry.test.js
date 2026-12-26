@@ -453,7 +453,7 @@ describe('a re-draw waits for unsent scores', () => {
     // auto-sent, against whoever holds those seeds now. The server cannot refuse: it
     // only knows the scores it was sent.
     assert.equal(unsentProblem({ ...saved, 3: cell }, saved),
-      'Group 3 has scores that were not submitted. Submit or clear them first.');
+      'Group 3 has scores that were not submitted.');
   });
 
   it('names every group, in order', () => {

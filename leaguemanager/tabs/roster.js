@@ -41,7 +41,7 @@ const { ref, reactive, computed } = window.Vue;
 import { api } from '../client.js';
 import { errorOf, rereadAfterSave } from '../api.js';
 import { session, members, appendMember, applyRosterWrite, applySession, isReadOnly, eventId, ui,
-  rosterRowWritten, rosterNotice } from '../store.js';
+  rosterRowWritten, rosterNotice, inPlay } from '../store.js';
 import { filterMembers, possibleDuplicates, RESULT_CAP } from '../search.js';
 import { nameKey, compareNameKeys } from '../draw.js';
 // Both form shapes and the PIN rule live outside this file so `node --test` can reach
@@ -286,10 +286,12 @@ export const RosterTab = {
       // The server says `redraw` for any removal once there is a draw, seated or not.
       const seated = session.groups.some((g) => g.players.some((p) => p.user_id === userId));
       if (body.remedy && seated) {
-        // A night is rated once, so after results there is no re-draw to send them to.
-        banner.value = { text: 'The draw no longer matches the roster.', ...(session.resultsApplied
-          ? { remedy: 'Results have been applied, so the draw cannot be re-run. Add the player back.',
-              code: null }
+        // Once play has started there is no re-draw to send them to.
+        const stays = session.resultsApplied
+          ? 'Results have been applied, so the draw cannot be re-run.'
+          : 'Play has started, so the draw stays as it is.';
+        banner.value = { text: 'The draw no longer matches the roster.', ...(inPlay.value
+          ? { remedy: stays + ' Add the player back.', code: null }
           : { remedy: 'Re-run the draw on the Draw List tab.', code: body.remedy }) };
       }
     }

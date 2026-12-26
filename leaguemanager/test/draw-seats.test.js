@@ -7,7 +7,8 @@ import { drawOutOfDate, rosterChangedInPlay } from '../draw-seats.js';
 const groups = (...ids) => ids.map((g) => ({ players: g.map((id) => ({ user_id: id })) }));
 const roster = (...ids) => ids.map((id) => ({ user_id: id }));
 const night = (drawn, onRoster, extra) => (
-  { groups: drawn, roster: onRoster, matches: [], resultsApplied: false, ...extra });
+  { groups: drawn, roster: onRoster, matches: [], unsentScores: false, resultsApplied: false,
+    ...extra });
 const NOTICE = 'The roster has changed since the draw. Play has started, so the draw stays as it is.';
 
 describe('the draw against the roster', () => {
@@ -36,6 +37,7 @@ describe('the draw against the roster', () => {
 describe('the draw against the roster once play has started', () => {
   const changed = [
     ['a score on the server', { matches: [{}] }],
+    ['a score typed and not sent', { unsentScores: true }],
     ['results applied and the scores cleared', { resultsApplied: true }],
   ];
 
