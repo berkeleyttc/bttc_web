@@ -62,13 +62,13 @@ export const PrintingTab = {
 
     const included = (key) => selected.value === null || selected.value.includes(key);
 
+    /**
+     * From "everything", the list is built with every box but the clicked one, so what is
+     * ticked is always what prints.
+     */
     function toggle(key) {
       if (selected.value === null) {
-        // The first click means "only this one", which is what the design's tri-state
-        // sentinel expresses. Building the list lazily keeps "all" honest when a new
-        // group appears after a re-draw.
-        selected.value = [key];
-        return;
+        selected.value = ['tablemap', ...session.groups.map((g) => 'g' + g.ordinal)];
       }
       const i = selected.value.indexOf(key);
       if (i >= 0) selected.value.splice(i, 1);
