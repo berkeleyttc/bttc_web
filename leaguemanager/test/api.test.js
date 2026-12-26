@@ -545,6 +545,56 @@ describe('a 5xx that no server code or sentence explains', () => {
   });
 });
 
+describe('a success that is not the API answering', () => {
+  const thrown = async (reply, call) => call(harness(reply).client).then(() => null, (e) => e);
+  const calls = [
+    ['The server is not answering. Try again in a moment.', (c) => c.login('4085551212', '482913')],
+    ['Could not load — the server is not answering. Try again in a moment.', (c) => c.getSession()],
+    ['The server is not answering — this may not have been saved. Try again in a moment.',
+      (c) => c.submitScores(3, [])],
+  ];
+  const bodies = {
+    'an HTML page': '<html>Welcome to the gym wifi 10.0.0.7</html>',
+    empty: '',
+    'a JSON null': 'null',
+    'a JSON string': '"OK"',
+  };
+
+  for (const [kind, raw] of Object.entries(bodies)) {
+    it('a 200 with ' + kind + ' throws, and a write may not have been saved', async () => {
+      for (const [sentence, call] of calls) {
+        const err = await thrown({ status: 200, raw }, call);
+        assert.ok(err instanceof ApiError);
+        assert.equal(err.status, 0);
+        assert.equal(err.message, sentence);
+        assert.doesNotMatch(JSON.stringify([errorOf(err), err.extras]), /10\.0|<html/);
+        assert.equal(outcomeUnknown(err), true);
+      }
+    });
+  }
+
+  it('a 204 has no body and still succeeds', async () => {
+    const { client } = harness({ status: 204, raw: '' });
+    assert.equal(await client.undeleteMember(812), null);
+  });
+
+  it('a reply that breaks while its body is read is a lost connection', async () => {
+    for (const status of [200, 500]) {
+      const client = createClient({
+        fetchImpl: async () => ({
+          ok: status === 200, status,
+          text: async () => { throw new TypeError('network error'); },
+        }),
+        getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+      });
+      const err = await client.submitScores(3, []).then(() => null, (e) => e);
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 0);
+      assert.equal(err.message, 'No connection — this may not have been saved.');
+    }
+  });
+});
+
 describe('outcomeUnknown -- whether a failed write may have landed anyway', () => {
   const failed = (status, code = null) => outcomeUnknown(new ApiError({ status, code }));
 

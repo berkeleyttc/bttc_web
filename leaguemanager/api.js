@@ -328,17 +328,21 @@ function withSessionId(path, sessionId) {
   return path + sep + 'session_id=' + encodeURIComponent(sessionId);
 }
 
+/** A body that was there and was not JSON. */
+const NOT_JSON = Symbol('not JSON');
+
 /**
  * Read a response body without assuming it is JSON.
  *
  * A proxy 502 or an HTML error page would otherwise throw inside `.json()` and be
- * mislabelled as a network failure -- the exact mistake prototype 20 makes at :401. Such a
- * body reads as an empty one with nothing in it, so its text can never reach the screen.
+ * mislabelled as a network failure -- the exact mistake prototype 20 makes at :401. Its
+ * text is dropped, so it can never reach the screen. A body that breaks while being read
+ * does throw, and that one is a network failure.
  */
 async function readBody(response) {
   const text = await response.text();
   if (!text) return null;
-  try { return JSON.parse(text); } catch (e) { return {}; }
+  try { return JSON.parse(text); } catch (e) { return NOT_JSON; }
 }
 
 /**
@@ -409,8 +413,10 @@ export function createClient({
     if (body !== undefined) init.body = JSON.stringify(body);
 
     let response;
+    let parsed;
     try {
       response = await fetchImpl(url, init);
+      parsed = await readBody(response);
     } catch (err) {
       throw new ApiError({
         status: 0,
@@ -419,7 +425,6 @@ export function createClient({
         extras: { cause: String(err) },
       });
     }
-    const parsed = await readBody(response);
     if (!response.ok) {
       // Unanswered: the proxy says so, or a 5xx carries neither a code nor a sentence. The
       // proxy's `message` is left behind, since it can name the server's internal address.
@@ -431,6 +436,11 @@ export function createClient({
         : toApiError(response.status, parsed);
       if (auth && isAuthExpired(err)) onAuthExpired();
       throw err;
+    }
+    // Every endpoint answers a success with a JSON object, or with 204 and nothing. Anything
+    // else did not come from the API, so it proves nothing: status 0, as for a lost reply.
+    if (response.status !== 204 && (parsed === null || typeof parsed !== 'object')) {
+      throw new ApiError({ status: 0, code: null, detail: noAnswer(method, auth) });
     }
     return parsed;
   }

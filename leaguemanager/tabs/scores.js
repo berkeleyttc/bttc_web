@@ -248,6 +248,8 @@ export const ScoresTab = {
       delete banner[g];
       try {
         const body = await api.submitScores(g, payload, eventId.value);
+        // Both lines that can throw on a reply come before the group is marked saved.
+        const matches = mergeLanded(session.matches, players, payload, body.deltas);
         drafts.savedScores[g] = sent;
         // The group leaves storage with this, because the shell stores only unsent ones
         // -- and never on lease eviction (ticket 14): an evicted tab keeps its draft,
@@ -255,7 +257,7 @@ export const ScoresTab = {
         // to commit.
         // The evening itself, not only this view of it: the panel, the next visit to this
         // tab and Draw List's Re-draw all read `session`.
-        session.matches = mergeLanded(session.matches, players, payload, body.deltas);
+        session.matches = matches;
         if (body.standings) session.standings[g] = body.standings;
         if (body.results_stale != null) session.resultsStale = body.results_stale;
         if (body.results_applied != null) session.resultsApplied = body.results_applied;
