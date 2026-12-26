@@ -29,6 +29,7 @@ const { reactive, computed } = window.Vue;
 import { shadowFromSession, reseedDrafts } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
+import { drawOutOfDate } from './draw-seats.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -288,11 +289,5 @@ export const staleBanner = computed(() => (session.resultsStale
  * Ticket 15's `remedy: "redraw"`, in the same shape. It also satisfies `#45` one level
  * up: the disabled print button says why.
  */
-export const redrawBanner = computed(() => {
-  if (!session.drawCommitted) return null;
-  const seated = session.groups.reduce((n, g) => n + g.players.length, 0);
-  const roster = session.roster.length;
-  if (seated === 0 || seated === roster) return null;
-  return 'The draw is out of date — the roster has ' + roster + ' players and the draw seats '
-    + seated + '. Printing is unavailable until it is re-run.';
-});
+export const redrawBanner = computed(() => (session.drawCommitted
+  ? drawOutOfDate(session.groups, session.roster) : null));

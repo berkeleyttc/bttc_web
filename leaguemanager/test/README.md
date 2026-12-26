@@ -2,8 +2,8 @@
 
 Conformance tests for the pure domain modules — `draw.js`, `play-order.js`,
 `print.js`, `api.js`, `persist.js`, `search.js`, `member-form.js`, `score-entry.js`,
-`publish.js`, `lock-cadence.js`, `roster-drift.js` and `results-rows.js` — for the printed
-surface's stylesheet, and for the syntax of every module the app ships. Two more cover the
+`publish.js`, `lock-cadence.js`, `roster-drift.js`, `draw-seats.js` and `results-rows.js`
+— for the printed surface's stylesheet, and for the syntax of every module the app ships. Two more cover the
 Netlify proxy every app on the site goes through: `api-allowlist.test.js`, the routes it
 forwards, and `proxy.test.js`, what it answers when the API is down.
 
