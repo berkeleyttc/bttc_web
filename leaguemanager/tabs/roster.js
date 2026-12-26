@@ -283,7 +283,9 @@ export const RosterTab = {
       // Invalidation is REPORTED, never silent (ticket 15). The client does not act on
       // `remedy: "default"` -- ticket 19 Q13 overrode the withdrawn-seat `D` pre-fill,
       // because "unplayed" is not knowable from a grid whose paper lags the floor.
-      if (body.remedy) {
+      // The server says `redraw` for any removal once there is a draw, seated or not.
+      const seated = session.groups.some((g) => g.players.some((p) => p.user_id === userId));
+      if (body.remedy && seated) {
         // A night is rated once, so after results there is no re-draw to send them to.
         banner.value = { text: 'The draw no longer matches the roster.', ...(session.resultsApplied
           ? { remedy: 'Results have been applied, so the draw cannot be re-run. Add the player back.',
