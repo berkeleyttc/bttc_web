@@ -123,9 +123,9 @@ const handleApiResponse = async (response) => {
   }
 };
 
-// ---- Requests that keep a page up to date ----
-// fetch has no time limit. If a phone sleeps or changes network, a request may never
-// end, and a page that waits for it would stop updating until it is reloaded.
+// ---- Requests with a time limit ----
+// fetch has none. If a phone sleeps or changes network, a request may never end, and
+// a page or dialog that waits for it would be stuck until it is reloaded.
 const REQUEST_TIMEOUT = 15 * 1000;
 
 const startRequest = () => {
@@ -136,6 +136,30 @@ const startRequest = () => {
     cancel: () => controller.abort(),
     done: () => clearTimeout(limit)
   };
+};
+
+// Registers, unregisters or signs up a player
+const postChange = async (path, payload) => {
+  const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
+  const request = startRequest();
+  try {
+    const response = await fetch(`${apiUrl}${path}`, getFetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: request.signal
+    }));
+    return await handleApiResponse(response);
+  } finally {
+    request.done();
+  }
+};
+
+// Why postChange failed. Unless the API refused the request (4xx), nobody knows whether
+// it was carried out: only the answer may have been lost, or it may still be running.
+const getChangeError = (error, change, howToCheck) => {
+  if (error?.response?.status < 500) return getErrorMessage(error, change);
+  return `We did not get an answer from the server. Your ${change} may have gone through, so please ${howToCheck} before you retry. If this keeps happening, ${getSupportContact()}.`;
 };
 
 // ---- Dialogs ----

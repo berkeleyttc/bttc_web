@@ -26,3 +26,30 @@ for (const [when, answer] of [
     }
   });
 }
+
+for (const [when, answer] of [['never gets an answer', () => new Promise(() => {})], ['loses the connection', () => { throw new TypeError('Failed to fetch'); }]]) {
+  test(`a signup that ${when} ends, and says it may have gone through`, async () => {
+    const page = loadPage(SCRIPTS, { fetch: answer });
+    const app = await page.setup('PlayerSignupApp');
+    let shown = 0;
+    page.context.document.querySelector = (selector) => selector === '.result .error' ? { scrollIntoView: () => { shown += 1; } } : null;
+    const submitting = [];
+    const form = { phoneNumber: '510-555-0111', email: '', setSubmitting: (value) => submitting.push(value) };
+    app.handlePlayerSelected({ bttc_id: 1, first_name: 'Ann', last_name: 'Able' });
+    const sending = [app.handleDialogSubmit(form), app.handleNewPlayerSubmit({ ...form, firstName: 'Ann', lastName: 'Able', rating: 100 })];
+    await new Promise((resolve) => setImmediate(resolve));
+    page.timers.filter((timer) => timer?.delay === 15000).forEach((timer) => timer.run());
+    await Promise.all(sending);
+    assert.deepEqual(submitting, [false, false]);
+    assert.equal(shown, 1, 'the error below the new player form is scrolled into view');
+    for (const message of [app.dialogErrorMessage, app.error]) {
+      assert.match(message.value, /Your signup may have gone through.*look up your phone number on the Round Robin Registration page/);
+    }
+  });
+}
+
+test('signup errors are shown right above the buttons', () => {
+  const { template } = loadPage(SCRIPTS).component('PlayerDialog');
+  const error = template.indexOf('v-if="errorMessage"');
+  assert.ok(error > template.indexOf('id="email"') && error < template.indexOf('class="dialog-buttons"'));
+});

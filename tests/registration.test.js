@@ -278,7 +278,7 @@ for (const [action, open, message] of [
 
     answer = { status: 500, body: {} };
     await app[confirm]({ comments: '' });
-    assert.match(app[`${message}ErrorMessage`].value, /Server error/);
+    assert.match(app[`${message}ErrorMessage`].value, /did not get an answer.*may have gone through/);
     assert.equal(app.players.value[0].is_registered, registeredBefore);
     assert.equal(app.isSubmitting.value, false);
   });
@@ -309,4 +309,111 @@ test('closing a dialog returns the keyboard to the player it was about', async (
   await app.closeDialogs();
   assert.equal(app.showRegistrationDialog.value, false);
   assert.equal(focused, 1);
+});
+
+// ---- A registration or unregistration that gets no answer, or is refused ----
+const never = () => new Promise(() => {});
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const found = (state) => () => ({ body: { players: [{ ...PLAYER, is_on_waitlist: false, waitlist_position: null, status: null, ...state }], capacity: OPEN_CAPACITY } });
+const PENDING = { is_registered: true, status: 'pending' };
+const lookups = (page) => page.requests.filter((r) => r.url.includes('/rr/search?phone=5105550111'));
+
+// Runs the 15 second limits of the requests that are waiting now
+const passTime = async (page) => {
+  page.timers.filter((timer) => timer?.delay === 15000).forEach((timer) => timer.run());
+  await settle();
+};
+const register = async (app) => { app.handleRegisterPlayer(0); await app.confirmRegistration({ paymentMethod: 'zelle_venmo', comments: '' }); };
+const unregister = async (app) => { app.handleUnregisterPlayer(0); await app.confirmUnregistration({ comments: '' }); };
+
+for (const [name, route, send, message] of [
+  ['registration', '/rr/register', register, 'registrationErrorMessage'],
+  ['unregistration', '/rr/unregister', unregister, 'unregistrationErrorMessage']
+]) {
+  test(`a ${name} that never gets an answer ends, and says it may have gone through`, async () => {
+    const { page, app } = await signedIn({ [route]: never, '/rr/search': never });
+    const sending = send(app);
+    await settle();
+    assert.equal(app.isSubmitting.value, true);
+    await passTime(page);
+    assert.equal(lookups(page).length, 1, 'the player is looked up again');
+    assert.equal(app.isSubmitting.value, true);
+    await passTime(page);  // the lookup has a limit too
+    await sending;
+    assert.equal(app.isSubmitting.value, false);
+    assert.match(app[message].value, new RegExp(`Your ${name} may have gone through`));
+  });
+
+  for (const [when, answer] of [['the connection is lost', () => { throw new TypeError('Failed to fetch'); }], ['the server fails', () => ({ status: 502, body: { error: 'unavailable' } })]]) {
+    test(`a ${name} says it may have gone through when ${when}`, async () => {
+      const { app } = await signedIn({ [route]: answer, '/rr/search': answer });
+      await send(app);
+      assert.match(app[message].value, new RegExp(`Your ${name} may have gone through`));
+    });
+  }
+}
+
+test('a registration that went through without an answer is shown, with how to pay', async () => {
+  const { page, app } = await signedIn({ '/rr/register': never, '/rr/search': found(PENDING) });
+  const sending = register(app);
+  await settle();
+  await passTime(page);
+  await sending;
+  assert.equal(app.registrationErrorMessage.value, '');
+  assert.match(app.registrationSuccessMessage.value, /Ann Able is registered/);
+  assert.equal(app.registrationSuccessStatus.value, 'pending');  // the dialog then shows how to pay
+  assert.equal(app.players.value[0].is_registered, true);
+  assert.equal(app.players.value[0].status, 'pending');
+});
+
+test('a player who is already registered sees their status, not only an error', async () => {
+  const refused = () => ({ body: { success: false, message: 'This player is already registered' } });
+  let page = await signedIn({ '/rr/register': refused, '/rr/search': found(PENDING) });
+  await register(page.app);
+  assert.equal(page.app.registrationErrorMessage.value, '');
+  assert.equal(page.app.registrationSuccessStatus.value, 'pending');
+
+  page = await signedIn({ '/rr/register': refused, '/rr/search': found({ is_registered: true, is_on_waitlist: true, waitlist_position: 2, status: 'waitlist' }) });
+  await register(page.app);
+  assert.match(page.app.registrationSuccessMessage.value, /Ann Able is on the waitlist. Position #2/);
+  assert.equal(page.app.registrationSuccessStatus.value, 'waitlist');
+  assert.equal(page.app.players.value[0].waitlist_position, 2);
+});
+
+test('an unregistration that went through without an answer is shown', async () => {
+  const { app } = await signedIn({ '/rr/unregister': () => ({ status: 502, body: {} }), '/rr/search': found({ is_registered: false }) });
+  Object.assign(app.players.value[0], PENDING);
+  await unregister(app);
+  assert.equal(app.unregistrationErrorMessage.value, '');
+  assert.match(app.unregistrationSuccessMessage.value, /Ann Able is not registered/);
+  assert.equal(app.players.value[0].is_registered, false);
+});
+
+test('a refused registration still says why', async () => {
+  for (const answer of [{ body: { success: false, message: 'Registration has closed' } }, { status: 422, body: { detail: 'Registration has closed' } }]) {
+    const { app } = await signedIn({ '/rr/register': () => answer, '/rr/search': found({ is_registered: false }) });
+    await register(app);
+    assert.match(app.registrationErrorMessage.value, /Registration has closed/);
+    assert.equal(app.registrationSuccessMessage.value, '');
+    assert.equal(app.players.value[0].is_registered, false);
+  }
+});
+
+test('nothing is assumed when the lookup does not say whether the player is registered', async () => {
+  for (const search of [found({ is_registered: null }), () => ({ body: { players: [], capacity: OPEN_CAPACITY } })]) {
+    const { app } = await signedIn({ '/rr/unregister': () => ({ status: 502, body: {} }), '/rr/search': search });
+    Object.assign(app.players.value[0], PENDING);
+    await unregister(app);
+    assert.match(app.unregistrationErrorMessage.value, /may have gone through/);
+    assert.equal(app.players.value[0].is_registered, true);
+  }
+});
+
+test('errors are shown right above the buttons, where the player is looking', () => {
+  const page = loadPage(SCRIPTS);
+  for (const dialog of ['RegistrationDialog', 'UnregistrationDialog']) {
+    const { template } = page.component(dialog);
+    const [error, buttons] = [template.indexOf('v-if="errorMessage"'), template.indexOf('class="dialog-buttons"')];
+    assert.ok(error > template.indexOf('comments-section') && error < buttons, dialog);
+  }
 });

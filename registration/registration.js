@@ -1,5 +1,5 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, startRequest, readSchedule, serverNow, isRosterVisible, formatClubTime
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, startRequest, postChange, getChangeError, readSchedule, serverNow, isRosterVisible, formatClubTime
 
 const { createApp, ref, computed, onMounted, nextTick, watch } = Vue;
 
@@ -717,18 +717,6 @@ const RegistrationDialog = {
           </div>
         </div>
 
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
-        </div>
-
-        <!-- Validation Error -->
-        <div v-if="validationError" class="dialog-message dialog-message-error" role="alert">
-          <span class="message-icon">⚠</span>
-          <span class="message-text">{{ validationError }}</span>
-        </div>
-
         <!-- Show form only if no success message -->
         <div v-if="!successMessage">
           <div class="payment-options">
@@ -789,6 +777,18 @@ const RegistrationDialog = {
             </div>
             <p class="waiver-note">* Required. If you are a minor, please have your parent/guardian review this.</p>
           </div>
+        </div>
+
+        <!-- Error Message: beside the buttons, because this dialog can be taller than the screen -->
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">✗</span>
+          <span class="message-text">{{ errorMessage }}</span>
+        </div>
+
+        <!-- Validation Error -->
+        <div v-if="validationError" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">⚠</span>
+          <span class="message-text">{{ validationError }}</span>
         </div>
 
         <div class="dialog-buttons">
@@ -883,12 +883,6 @@ const UnregistrationDialog = {
           <span class="message-text">{{ successMessage }}</span>
         </div>
 
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
-        </div>
-
         <!-- Show form only if no success message -->
         <div v-if="!successMessage">
           <div class="comments-section">
@@ -899,6 +893,12 @@ const UnregistrationDialog = {
               placeholder="Please let us know why you're unregistering..."
             ></textarea>
           </div>
+        </div>
+
+        <!-- Error Message -->
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">✗</span>
+          <span class="message-text">{{ errorMessage }}</span>
         </div>
 
         <div class="dialog-buttons">
@@ -1271,6 +1271,30 @@ const RegistrationApp = {
       document.querySelectorAll('.entry')[index]?.querySelector('button')?.focus();
     };
 
+    /**
+     * Asks the API for a player's current status, after a registration or unregistration
+     * failed: it may have gone through, or have been done before in another tab.
+     * Returns the player, or null if that can't be told.
+     */
+    const refreshPlayer = async (player, index) => {
+      const request = startRequest();
+      try {
+        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
+        const response = await fetch(`${apiUrl}/rr/search?phone=${encodeURIComponent(signedInPhone.value)}`, getFetchOptions({ signal: request.signal }));
+        const data = await handleApiResponse(response);
+        const current = data.players.find((p) => p.internal_user_id === player.internal_user_id);
+        if (typeof current?.is_registered !== 'boolean') return null;
+        const { is_registered, is_on_waitlist, waitlist_position, status } = current;
+        Object.assign(players.value[index], { is_registered, is_on_waitlist, waitlist_position, status });
+        updateCapacityFromResponse(data.capacity);
+        return current;
+      } catch {
+        return null;  // the caller already has an error to show
+      } finally {
+        request.done();
+      }
+    };
+
     const confirmRegistration = async (data) => {
       if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentRegistrationData.value) {
@@ -1285,6 +1309,7 @@ const RegistrationApp = {
       registrationSuccessStatus.value = '';
       registrationErrorMessage.value = '';
       
+      let failure = '';
       isSubmitting.value = true;
       try {
         const payload = {
@@ -1299,18 +1324,8 @@ const RegistrationApp = {
           waiver_version: data.waiverVersion
         };
 
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/rr/register`;
-        
-        const fetchOptions = getFetchOptions({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        
-        const response = await fetch(url, fetchOptions);
-        const result = await handleApiResponse(response);
-        
+        const result = await postChange('/rr/register', payload);
+
         if (result.success) {
           // Check if player was added to waitlist
           const onWaitlist = result.on_waitlist || false;
@@ -1356,14 +1371,25 @@ const RegistrationApp = {
           error.value = '';
           // Don't close the dialog - let user see success message and click Close button
         } else {
-          registrationErrorMessage.value = result.message || 'Registration failed. Please try again.';
+          failure = result.message || 'Registration failed. Please try again.';
         }
       } catch (err) {
-        const friendlyMessage = getErrorMessage(err, 'registration');
-        registrationErrorMessage.value = friendlyMessage;
-      } finally {
-        isSubmitting.value = false;
+        failure = getChangeError(err, 'registration', 'look yourself up again');
       }
+
+      if (failure) {
+        const current = await refreshPlayer(player, index);
+        if (current?.is_registered) {
+          const name = `${player.first_name} ${player.last_name}`;
+          registrationSuccessStatus.value = current.is_on_waitlist ? 'waitlist' : (current.status || 'pending');
+          registrationSuccessMessage.value = current.is_on_waitlist
+            ? `${name} is on the waitlist.${current.waitlist_position ? ` Position #${current.waitlist_position}` : ''}`
+            : `${name} is registered.`;
+        } else {
+          registrationErrorMessage.value = failure;
+        }
+      }
+      isSubmitting.value = false;
     };
 
     const confirmUnregistration = async (data) => {
@@ -1379,6 +1405,7 @@ const RegistrationApp = {
       unregistrationSuccessMessage.value = '';
       unregistrationErrorMessage.value = '';
       
+      let failure = '';
       isSubmitting.value = true;
       try {
         const payload = {
@@ -1390,16 +1417,8 @@ const RegistrationApp = {
           comments: data.comments
         };
 
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const fetchOptions = getFetchOptions({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const response = await fetch(`${apiUrl}/rr/unregister`, fetchOptions);
+        const result = await postChange('/rr/unregister', payload);
 
-        const result = await handleApiResponse(response);
-        
         if (result.success) {
           // Set success message instead of alert
           unregistrationSuccessMessage.value = result.message || 'Unregistration completed successfully!';
@@ -1422,14 +1441,21 @@ const RegistrationApp = {
           
           // Don't close the dialog - let user see success message and click Close button
         } else {
-          unregistrationErrorMessage.value = result.message || 'Unregistration failed. Please try again.';
+          failure = result.message || 'Unregistration failed. Please try again.';
         }
       } catch (err) {
-        const friendlyMessage = getErrorMessage(err, 'unregistration');
-        unregistrationErrorMessage.value = friendlyMessage;
-      } finally {
-        isSubmitting.value = false;
+        failure = getChangeError(err, 'unregistration', 'look yourself up again');
       }
+
+      if (failure) {
+        const current = await refreshPlayer(player, index);
+        if (current && !current.is_registered) {
+          unregistrationSuccessMessage.value = `${player.first_name} ${player.last_name} is not registered.`;
+        } else {
+          unregistrationErrorMessage.value = failure;
+        }
+      }
+      isSubmitting.value = false;
     };
 
     // Lifecycle

@@ -1,7 +1,10 @@
 // BTTC Player Signup
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, formatPhoneNumber
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, formatPhoneNumber, postChange, getChangeError
 
 const { createApp, ref, reactive, computed, onMounted, nextTick, watch } = Vue;
+
+// Shown when a signup gets no answer. Looking up the phone number there finds the account if it exists
+const HOW_TO_CHECK_SIGNUP = 'look up your phone number on the Round Robin Registration page';
 
 const PlayerSearch = {
   emits: ['players-found', 'search-error'],
@@ -297,12 +300,6 @@ const PlayerDialog = {
           </div>
         </div>
 
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
-        </div>
-
         <form v-if="!successMessage" @submit.prevent="handleSubmit">
           <div class="form-group">
             <label for="phoneNumber">Phone Number *</label>
@@ -335,6 +332,12 @@ const PlayerDialog = {
               :disabled="isSubmitting"
             />
             <div v-if="emailError" class="validation-error" role="alert">{{ emailError }}</div>
+          </div>
+
+          <!-- Error Message -->
+          <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+            <span class="message-icon">✗</span>
+            <span class="message-text">{{ errorMessage }}</span>
           </div>
 
           <div class="dialog-buttons">
@@ -1092,17 +1095,7 @@ const PlayerSignupApp = {
 
       try {
         // Make API call to complete player signup
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/player/signup`;
-
-        const fetchOptions = getFetchOptions({
-          method: 'POST',
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-
-        const response = await fetch(url, fetchOptions);
-        const data = await handleApiResponse(response);
+        const data = await postChange('/player/signup', payload);
 
         // Check API response
         if (data.success) {
@@ -1115,8 +1108,7 @@ const PlayerSignupApp = {
         }
       } catch (err) {
         // Network error or other exception
-        const friendlyMessage = getErrorMessage(err, 'signup');
-        dialogErrorMessage.value = friendlyMessage;
+        dialogErrorMessage.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
       } finally {
         // Always reset submitting state (re-enable form)
         setSubmitting(false);
@@ -1157,17 +1149,7 @@ const PlayerSignupApp = {
       }
 
       try {
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/player/signup`;
-
-        const fetchOptions = getFetchOptions({
-          method: 'POST',
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-
-        const response = await fetch(url, fetchOptions);
-        const data = await handleApiResponse(response);
+        const data = await postChange('/player/signup', payload);
 
         if (data.success) {
           // Success: Show success message and prompt to register
@@ -1177,10 +1159,15 @@ const PlayerSignupApp = {
           error.value = data.message || 'Account creation failed. Please try again.';
         }
       } catch (err) {
-        const friendlyMessage = getErrorMessage(err, 'account creation');
-        error.value = friendlyMessage;
+        error.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
       } finally {
         setSubmitting(false);
+      }
+
+      if (error.value) {
+        // It appears below the form, which on a phone can be off the screen
+        await nextTick();
+        document.querySelector('.result .error')?.scrollIntoView({ block: 'center' });
       }
     };
 
