@@ -33,7 +33,7 @@
  */
 const { computed, ref } = window.Vue;
 
-import { session, drawCommitted, redrawBanner, ui } from '../store.js';
+import { session, drafts, drawCommitted, redrawBanner, ui } from '../store.js';
 import {
   staircaseCells, playOrderLines, tableText, captionFor, rosterLine, owesAtDesk, SHEET_FOOTER,
   miniMapForGroup, floorMapColumns, floorMapHeader, compactDate, tablesUsed,
@@ -124,11 +124,15 @@ export const PrintingTab = {
       return 'Nothing is selected.';
     });
 
+    /** Draw List's `publishesCommitted`, read from the draft since that tab is unmounted. */
+    const printsCommitted = computed(() => canPrint.value
+      && !!(drafts.draw && drafts.draw.redrawing));
+
 
     return {
       session, sheets, mapHeader, mapColumns, dateStr, SHEET_FOOTER,
       selected, included, toggle, selectAll, selectNone,
-      canPrint, printReason, ui,
+      canPrint, printReason, printsCommitted, ui,
       print: () => window.print(),
     };
   },
@@ -159,6 +163,9 @@ export const PrintingTab = {
             <input type="checkbox" v-model="ui.printPreview" /> show a screen preview
           </label>
         </div>
+        <p v-if="printsCommitted" class="lm-saved">
+          This prints the committed draw, not the re-draw on screen.
+        </p>
         <p class="text-muted" style="font-size:12px;margin-top:12px">
           US Letter, margins zero, background graphics on. In Chrome's print dialog turn
           <b>Headers and footers</b> off and set <b>Scale</b> to 100% — each of the three
