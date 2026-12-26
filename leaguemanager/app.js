@@ -185,6 +185,17 @@ const Shell = {
     }
 
     /**
+     * Why the last attempt at the lease failed, shown in the lease banner until a later
+     * attempt or poll succeeds. An expired login is not one: the sign-in window is up.
+     */
+    const leaseError = ref('');
+
+    function leaseFailed(err) {
+      if (isAuthExpired(err)) return;
+      leaseError.value = err instanceof ApiError ? (err.remedy || err.message) : String(err);
+    }
+
+    /**
      * Acquired **explicitly** at mount, not on the first mutation.
      *
      * Auto-acquire is friendlier -- an operator working alone would never see a lock
@@ -198,11 +209,11 @@ const Shell = {
       try {
         lock.yielded = false;
         await settle(await api.acquireLock(eventId.value));
+        leaseError.value = '';
       } catch (err) {
-        // 409 LEASE_HELD is not a failure to report; it is the answer. The poll
-        // paints the banner and the operator decides whether to take over.
+        // Who holds it is painted here; what else to say about the refusal is the caller's.
         if (err instanceof ApiError && err.extras.holder) applyLock({ holder: err.extras.holder });
-        else if (!isAuthExpired(err)) throw err;
+        throw err;
       }
     }
 
@@ -259,9 +270,11 @@ const Shell = {
       // the guard this branch would grab it back before the challenger's next poll --
       // an unbounded loop between two tabs, each politely taking turns stealing.
       if (!body.holder && booted.value && !takingOver.value && !lock.yielded) {
-        await acquireLease();
+        // Silent like the read above: the next poll tries again.
+        await acquireLease().catch(() => {});
         return;
       }
+      leaseError.value = '';
 
       const pending = body.takeover_requested_by;
 
@@ -295,7 +308,7 @@ const Shell = {
       // which is not a protocol -- it is a nag.
       if (!mine && isHolder(pending)
           && (!body.holder || deadlinePassed(body.grant_after))) {
-        await takeover();
+        await takeover({ quiet: true });
       }
     }
 
@@ -419,7 +432,7 @@ const Shell = {
       // Anything could have happened while the page was frozen, so this tab no longer
       // counts as holding it -- which is what makes taking it back re-read the evening.
       lock.holder = null;
-      await acquireLease();
+      await acquireLease().catch(() => {});       // the poll below tries again
       await pollLock();
       schedulePoll();
     }
@@ -502,8 +515,10 @@ const Shell = {
         if (claims) lock.userId = claims.user_id;
         const fresh = await loadEvening();
 
-        // Applied as it comes when the evening was read a moment ago.
-        await acquireLease(fresh ? applyLock : settleLock);
+        // Applied as it comes when the evening was read a moment ago. A holder is no news:
+        // the banner names them. Anything else is said there, and the poll tries again.
+        await acquireLease(fresh ? applyLock : settleLock)
+          .catch((err) => { if (!err.extras?.holder) leaseFailed(err); });
         await pollLock();
         schedulePoll();
       } catch (err) {
@@ -681,7 +696,8 @@ const Shell = {
      */
     const leaseUnheld = computed(() => !lock.holder);
 
-    async function takeover() {
+    /** `quiet` is the poll completing a takeover: it says nothing and tries again. */
+    async function takeover({ quiet = false } = {}) {
       // Idempotent and self-completing (ticket 14 Q8). The first call stamps the
       // request and returns 202 with the deadline; a later call is granted once the
       // incumbent has released OR the grace window has elapsed. There is no server-side
@@ -700,14 +716,16 @@ const Shell = {
           await pollLock();
           return;
         }
-        const body = await guard(() => api.takeoverLock(eventId.value));
-        if (!body) return;
+        const body = await api.takeoverLock(eventId.value);
+        leaseError.value = '';
         const settled = await settleLock(takeoverReply(body, thisTab()));
         if (body.granted && settled) lock.lost = false;
         // NOT granted: the request is stamped and the deadline is running. Nobody has to
         // come back and click again -- `pollLock` re-POSTs once `grant_after` passes or
         // the incumbent releases. That is what makes the endpoint's "idempotent and
         // self-completing" true of the SYSTEM rather than only of the server.
+      } catch (err) {
+        if (!quiet) leaseFailed(err);
       } finally {
         takingOver.value = false;
         schedulePoll();            // the timer already armed is the slow one
@@ -719,7 +737,7 @@ const Shell = {
       operatorName,
       ui, session, lock, isReadOnly, drawCommitted, takingOver, leaseUnheld,
       staleBanner, redrawBanner, leaseBanner, handoverBanner, holderName,
-      holderIsMe, takeoverPending, countdown,
+      holderIsMe, takeoverPending, countdown, leaseError,
       signIn, signOut, selectTab, takeover,
       remedyFor, LEASE_LOST,
     };
@@ -773,7 +791,7 @@ const Shell = {
           <span class="lm-who">{{ handoverBanner }}</span>
         </div>
         <div v-if="leaseBanner" class="lm-banner lm-banner-lease">
-          <span class="lm-who">{{ leaseBanner }}</span>
+          <span class="lm-who">{{ leaseBanner }}<span v-if="leaseError"><br />{{ leaseError }}</span></span>
           <!-- A COUNTDOWN, not an ISO string, and no 'lm-sha': that class is the
                monospace id chip, so the deadline used to render as though it were a
                hash. And no *Complete takeover* button -- the poll completes it. -->
