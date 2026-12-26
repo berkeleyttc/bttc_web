@@ -790,6 +790,12 @@
   border: 1px solid #f8c9a8;
 }
 
+.event-badge-promote {
+  background-color: #dbe9fb;
+  color: #0b3d80;
+  border: 1px solid #b6d1f5;
+}
+
 /* Status badges for audit */
 .status-success {
   background-color: #d4edda;

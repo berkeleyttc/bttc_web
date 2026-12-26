@@ -119,3 +119,13 @@ test('when the session ends, the sign-in form comes back', async () => {
   assert.equal(shell.isAuthenticated.value, false);
   assert.match(shell.loginError.value, /session has ended/);
 });
+
+test('the audit log names a promotion from the waitlist, and can show only those', async () => {
+  const page = loadPage(SCRIPTS, { fetch: () => ({ body: { entries: [{ event_type: 'WAITLIST_PROMOTE', player_full_name: 'Ann Able' }] } }) });
+  const panel = await page.setup('AuditPanel');
+  assert.equal(panel.eventLabel('WAITLIST_PROMOTE'), 'Promoted');
+  assert.match(panel.eventBadgeClass('WAITLIST_PROMOTE'), /event-badge-promote/);
+  assert.match(page.component('AuditPanel').template, /@click="setFilter\('WAITLIST_PROMOTE'\)">Promotions</);
+  await panel.setFilter('WAITLIST_PROMOTE');
+  assert.match(page.requests.at(-1).url, /[?&]event_type=WAITLIST_PROMOTE(&|$)/);
+});

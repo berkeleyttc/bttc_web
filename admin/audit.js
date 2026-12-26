@@ -66,12 +66,14 @@ const AuditPanel = {
     const eventLabel = (eventType) => {
       if (eventType === 'REGISTER_PLAYER') return 'Registered';
       if (eventType === 'UNREGISTER_PLAYER') return 'Unregistered';
+      if (eventType === 'WAITLIST_PROMOTE') return 'Promoted';
       return eventType || '—';
     };
 
     const eventBadgeClass = (eventType) => {
       if (eventType === 'REGISTER_PLAYER') return 'event-badge event-badge-register';
       if (eventType === 'UNREGISTER_PLAYER') return 'event-badge event-badge-unregister';
+      if (eventType === 'WAITLIST_PROMOTE') return 'event-badge event-badge-promote';
       return 'event-badge';
     };
 
@@ -93,13 +95,14 @@ const AuditPanel = {
   template: `
     <div class="admin-container audit-container">
       <h3>Registration Audit Log</h3>
-      <p class="audit-subtitle">Who registered or unregistered for RR events, and when.</p>
+      <p class="audit-subtitle">Who registered, unregistered or was promoted from the waitlist for RR events, and when.</p>
 
       <div class="audit-controls">
         <div class="audit-filter-tabs">
           <button class="filter-tab" :class="{ active: activeFilter === '' }" :aria-pressed="activeFilter === ''" @click="setFilter('')">All</button>
           <button class="filter-tab" :class="{ active: activeFilter === 'REGISTER_PLAYER' }" :aria-pressed="activeFilter === 'REGISTER_PLAYER'" @click="setFilter('REGISTER_PLAYER')">Registrations</button>
           <button class="filter-tab" :class="{ active: activeFilter === 'UNREGISTER_PLAYER' }" :aria-pressed="activeFilter === 'UNREGISTER_PLAYER'" @click="setFilter('UNREGISTER_PLAYER')">Unregistrations</button>
+          <button class="filter-tab" :class="{ active: activeFilter === 'WAITLIST_PROMOTE' }" :aria-pressed="activeFilter === 'WAITLIST_PROMOTE'" @click="setFilter('WAITLIST_PROMOTE')">Promotions</button>
         </div>
         <div class="audit-actions">
           <select class="limit-select" aria-label="Number of entries" :value="activeLimit" @change="setLimit(Number($event.target.value))">
