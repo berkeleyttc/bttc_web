@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
   ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, errorOf,
-  rereadAfterSave, PROXY_ERROR,
+  rereadAfterSave, PROXY_ERROR, outcomeUnknown,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
@@ -486,6 +486,26 @@ describe('PROXY_ERROR -- the site is reached and the server is not', () => {
       assert.equal(await said(call),
         'The server is not answering — this may not have been saved. Try again in a moment.');
     }
+  });
+});
+
+describe('outcomeUnknown -- whether a failed write may have landed anyway', () => {
+  const failed = (status, code = null) => outcomeUnknown(new ApiError({ status, code }));
+
+  it('unknown: no reply, the proxy giving up, a gateway, a reply broken while read', () => {
+    assert.equal(failed(0), true);
+    assert.equal(failed(500, PROXY_ERROR), true);
+    assert.equal(failed(502), true);
+    assert.equal(failed(504), true);
+    assert.equal(outcomeUnknown(new TypeError('terminated')), true);
+  });
+
+  it('known: the server answered and refused', () => {
+    assert.equal(failed(500, 'INTERNAL'), false);
+    assert.equal(failed(503, 'DB_BUSY'), false);
+    assert.equal(failed(409, 'LEASE_REQUIRED'), false);
+    assert.equal(failed(401), false, 'a bad API key');
+    assert.equal(failed(422), false);
   });
 });
 

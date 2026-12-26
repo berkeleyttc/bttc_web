@@ -55,7 +55,7 @@
 const { ref, reactive, computed, watch, onMounted } = window.Vue;
 
 import { api } from '../client.js';
-import { ApiError } from '../api.js';
+import { ApiError, outcomeUnknown } from '../api.js';
 import { session, drafts, isReadOnly, eventId, applySession } from '../store.js';
 import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
@@ -269,8 +269,12 @@ export const ScoresTab = {
         // rebuilt.
         failed = g;
         const code = err instanceof ApiError ? err.code : null;
+        // A lost reply leaves the scores possibly on the server, so the title must not say
+        // they are not.
+        const [how, what] = outcomeUnknown(err)
+          ? ['unconfirmed', 'may not have been saved'] : ['failed', 'was not saved'];
         banner[g] = {
-          title: (auto ? 'Auto-save failed — ' : '') + 'Group ' + g + ' was not saved',
+          title: (auto ? 'Auto-save ' + how + ' — ' : '') + 'Group ' + g + ' ' + what,
           message: err instanceof ApiError ? (err.remedy || err.detail || err.message) : String(err),
           actions: FAIL_ACTIONS[code] || ['Retry'],
           code,

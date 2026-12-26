@@ -278,6 +278,16 @@ function noAnswer(method, auth) {
 }
 
 /**
+ * Whether a write that threw may have landed anyway. Only an answer from the server says it
+ * did not: a dropped connection, `PROXY_ERROR`, a gateway's 5xx with no code, and a reply
+ * that broke while being read (not an `ApiError`) prove nothing.
+ */
+export function outcomeUnknown(err) {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.code === PROXY_ERROR || (!err.code && err.status >= 500);
+}
+
+/**
  * Re-read the evening after a save that WORKED. Returns null, or a sentence to put beside
  * the success message: a dropped re-read must never replace it with an error.
  */
