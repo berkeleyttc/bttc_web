@@ -52,7 +52,9 @@ const ApprovalsPanel = {
         console.log(`[ApprovalsPanel] Found ${pendingPlayers.value.length} pending players`);
       } catch (err) {
         console.error('[ApprovalsPanel] Failed to fetch players:', err);
-        error.value = getErrorMessage(err, 'fetching pending registrations');
+        error.value = err.response?.status === 404
+          ? 'There is no event yet. Open one in the Events tab.'
+          : getErrorMessage(err, 'fetching pending registrations');
       } finally {
         loading.value = false;
       }

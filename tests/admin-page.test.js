@@ -11,6 +11,11 @@ test('the approvals panel shows the event date', async () => {
   assert.equal(panel.eventType.value, 'rr');
 });
 
+test('before any event exists, the approvals panel says so instead of looking broken', async () => {
+  const page = loadPage(SCRIPTS, { fetch: () => ({ status: 404, body: { detail: 'No event specified and no active RR event found' } }) });
+  assert.equal((await page.setup('ApprovalsPanel')).error.value, 'There is no event yet. Open one in the Events tab.');
+});
+
 // The approvals panel with one player waiting and the given number of free spots
 const openPanel = async (spots, promote = () => ({ body: { success: true } })) => {
   const page = loadPage(SCRIPTS, {
