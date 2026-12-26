@@ -334,6 +334,16 @@ function withSessionId(path, sessionId) {
   return path + sep + 'session_id=' + encodeURIComponent(sessionId);
 }
 
+/**
+ * How long a read may take. A connection that hangs is not a failure to the browser for
+ * minutes, and scores wait while Reload session is reading. A write has no limit: giving up
+ * on one would leave it unknown whether it was saved.
+ */
+export const READ_TIMEOUT_MS = 15000;
+
+/** How often `getSession` reads again before it gives up. */
+const SESSION_READS = 10;
+
 /** A body that was there and was not JSON. */
 const NOT_JSON = Symbol('not JSON');
 
@@ -404,7 +414,14 @@ export function createClient({
 }) {
   if (typeof fetchImpl !== 'function') throw new Error('createClient needs a fetch');
 
-  async function request(method, path, { body, auth = true, gated = false } = {}) {
+  // Every write that has had its answer, or lost it. See `getSession`.
+  let writesSettled = 0;
+
+  /**
+   * `list` names an array the reply must have.
+   */
+  async function request(method, path,
+    { body, auth = true, gated = false, list = null } = {}) {
     const url = baseUrl + (gated ? withSessionId(path, getSessionId()) : path);
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -420,6 +437,12 @@ export function createClient({
 
     let response;
     let parsed;
+    let timer = null;
+    if (method === 'GET') {
+      const limit = new AbortController();
+      init.signal = limit.signal;
+      timer = setTimeout(() => limit.abort(), READ_TIMEOUT_MS);
+    }
     try {
       response = await fetchImpl(url, init);
       parsed = await readBody(response);
@@ -430,6 +453,9 @@ export function createClient({
         detail: noConnection(method, auth),
         extras: { cause: String(err) },
       });
+    } finally {
+      clearTimeout(timer);
+      if (method !== 'GET') writesSettled += 1;
     }
     if (!response.ok) {
       // Unanswered: the proxy says so, or a 5xx carries neither one of the API's codes nor a
@@ -448,10 +474,31 @@ export function createClient({
     }
     // Every endpoint answers a success with a JSON object, or with 204 and nothing. Anything
     // else did not come from the API, so it proves nothing: status 0, as for a lost reply.
-    if (response.status !== 204 && (parsed === null || typeof parsed !== 'object')) {
+    const answered = list ? Array.isArray(parsed?.[list])
+      : response.status === 204 || (parsed !== null && typeof parsed === 'object');
+    if (!answered) {
       throw new ApiError({ status: 0, code: null, detail: noAnswer(method, auth) });
     }
     return parsed;
+  }
+
+  /**
+   * The whole evening, never older than a write this page knows the outcome of.
+   *
+   * A read that was out while a write got its answer may show the server as it was before
+   * the write, and applying it would hide what was saved. So it is read again. This is here
+   * and not at the callers, so that no caller can forget it. A score save still
+   * out when the read arrives needs nothing: its own reply is applied after the read.
+   */
+  async function getSession(eventId) {
+    const path = '/rr/session' + (eventId == null ? '' : '?event_id=' + eventId);
+    for (let reads = 0; reads < SESSION_READS; reads += 1) {
+      const before = writesSettled;
+      const body = await request('GET', path, { list: 'groups' });
+      if (writesSettled === before) return body;
+    }
+    throw new ApiError({ status: 0, code: null,
+      detail: 'Could not load — changes were still being saved. Try again in a moment.' });
   }
 
   const ev = (eventId) => (eventId == null ? {} : { event_id: eventId });
@@ -464,8 +511,7 @@ export function createClient({
       request('POST', '/rr/login', { body: { phone_number: phoneNumber, token }, auth: false }),
 
     // --- reads (never gated) -----------------------------------------------
-    getSession: (eventId) =>
-      request('GET', '/rr/session' + (eventId == null ? '' : '?event_id=' + eventId)),
+    getSession,
     getMembers: () => request('GET', '/rr/members'),
     getLock: (eventId) =>
       request('GET', '/rr/lock' + (eventId == null ? '' : '?event_id=' + eventId)),
@@ -490,9 +536,11 @@ export function createClient({
     // --- the lease: session_id in the BODY, not the query -------------------
     // These three cannot be gated on holding the lease; they are how it is held.
     acquireLock: (eventId) =>
-      request('POST', '/rr/lock', { body: { ...ev(eventId), session_id: getSessionId() } }),
+      request('POST', '/rr/lock',
+              { body: { ...ev(eventId), session_id: getSessionId() } }),
     takeoverLock: (eventId) =>
-      request('POST', '/rr/lock/takeover', { body: { ...ev(eventId), session_id: getSessionId() } }),
+      request('POST', '/rr/lock/takeover',
+              { body: { ...ev(eventId), session_id: getSessionId() } }),
 
     // --- member creation (not gated: it touches no event) -------------------
     // Returns {user_id} and NO possible_duplicates -- the duplicate warning is
@@ -501,10 +549,11 @@ export function createClient({
 
     // --- the eight gated mutations -----------------------------------------
     commitDraw: (groups, settings, eventId) =>
-      request('POST', '/rr/draw', { gated: true, body: { ...ev(eventId), groups, settings } }),
+      request('POST', '/rr/draw',
+              { gated: true, list: 'groups', body: { ...ev(eventId), groups, settings } }),
     submitScores: (groupOrdinal, cells, eventId) =>
       request('POST', '/rr/groups/' + groupOrdinal + '/scores',
-              { gated: true, body: { ...ev(eventId), cells } }),
+              { gated: true, list: 'deltas', body: { ...ev(eventId), cells } }),
     generateResults: (eventId) =>
       request('POST', '/rr/results', { gated: true, body: { ...ev(eventId) } }),
     updateRosterRow: (patch, eventId) =>

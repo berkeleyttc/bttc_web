@@ -18,14 +18,14 @@ import assert from 'node:assert/strict';
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
   ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, errorOf,
-  rereadAfterSave, PROXY_ERROR, outcomeUnknown,
+  rereadAfterSave, PROXY_ERROR, outcomeUnknown, READ_TIMEOUT_MS,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
 const TOKEN = 'eyJhbGciOiJmYWtlIn0.c2ln';
 
 /** Records every call and replies with whatever the test queued. */
-function harness(reply = { status: 200, body: {} }) {
+function harness(reply = { status: 200, body: { groups: [], deltas: [] } }) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init, body: init.body ? JSON.parse(init.body) : undefined });
@@ -575,6 +575,17 @@ describe('a success that is not the API answering', () => {
     });
   }
 
+  it('a session without its groups, or a save without its deltas, is not an answer', async () => {
+    for (const body of [{}, { groups: null }, { groups: {}, deltas: {} }, []]) {
+      for (const call of [(c) => c.getSession(), (c) => c.submitScores(3, []),
+        (c) => c.commitDraw([], {})]) {
+        const err = await thrown({ status: 200, body }, call);
+        assert.match(err.message, /The server is not answering|the server is not answering/);
+        assert.equal(outcomeUnknown(err), true);
+      }
+    }
+  });
+
   it('a 204 has no body and still succeeds', async () => {
     const { client } = harness({ status: 204, raw: '' });
     assert.equal(await client.undeleteMember(812), null);
@@ -594,6 +605,95 @@ describe('a success that is not the API answering', () => {
       assert.equal(err.status, 0);
       assert.equal(err.message, 'No connection — this may not have been saved.');
     }
+  });
+});
+
+/** Every request waits until the test answers it. */
+function heldHarness() {
+  const calls = [];
+  const client = createClient({
+    fetchImpl: (url, init) => new Promise((resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      calls.push({
+        method: init.method,
+        signal: init.signal,
+        answer: (body) => resolve({ ok: true, status: 200, text: async () => JSON.stringify(body) }),
+        lose: () => reject(new TypeError('Failed to fetch')),
+      });
+    }),
+    getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+  });
+  return { calls, client };
+}
+
+const settle = () => new Promise((done) => { setImmediate(done); });
+
+describe('a session read is never older than a write that was answered during it', () => {
+  const evening = (n) => ({ groups: [], n });
+
+  it('reads once when nothing was written', async () => {
+    const { calls, client } = heldHarness();
+    const read = client.getSession(9);
+    calls[0].answer(evening(1));
+    assert.equal((await read).n, 1);
+    assert.equal(calls.length, 1);
+  });
+
+  for (const [name, writeFirst] of [['began before the read', true], ['began during it', false]]) {
+    for (const end of ['answer', 'lose']) {
+      it('reads again when a write ' + name + ' and then: ' + end, async () => {
+        const { calls, client } = heldHarness();
+        const write = () => client.submitScores(1, []).catch(() => {});
+        if (writeFirst) write();
+        const read = client.getSession(9);
+        if (!writeFirst) write();
+        calls.find((c) => c.method === 'POST')[end]({ deltas: [] });
+        await settle();
+        const gets = () => calls.filter((c) => c.method === 'GET');
+        gets()[0].answer(evening(1));
+        await settle();
+        assert.equal(gets().length, 2);
+        gets()[1].answer(evening(2));
+        assert.equal((await read).n, 2);
+      });
+    }
+  }
+
+  it('does not wait for a write that is still out', async () => {
+    const { calls, client } = heldHarness();
+    client.submitScores(1, []).catch(() => {});
+    const read = client.getSession(9);
+    calls[1].answer(evening(1));
+    assert.equal((await read).n, 1);
+  });
+
+  it('gives up in the end, and says so, rather than returning an old one', async () => {
+    let reads = 0;
+    const client = createClient({
+      fetchImpl: async (url, init) => {
+        if (init.method === 'GET') { reads += 1; await client.submitScores(1, []); }
+        return { ok: true, status: 200, text: async () => '{"groups":[],"deltas":[]}' };
+      },
+      getToken: () => TOKEN, getSessionId: () => SESSION_ID,
+    });
+    const err = await client.getSession(9).then(() => null, (e) => e);
+    assert.equal(err.message,
+      'Could not load — changes were still being saved. Try again in a moment.');
+    assert.equal(reads, 10);
+  });
+});
+
+describe('a read that never answers', () => {
+  it('ends after the limit as a lost connection; a write is left alone', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { calls, client } = heldHarness();
+    const read = client.getSession(9).then(() => null, (e) => e);
+    client.submitScores(1, []).catch(() => {});
+    t.mock.timers.tick(READ_TIMEOUT_MS - 1);
+    assert.equal(calls[0].signal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal((await read).message, 'Could not load — no connection to the server.');
+    assert.equal(calls[1].signal, undefined);
   });
 });
 
