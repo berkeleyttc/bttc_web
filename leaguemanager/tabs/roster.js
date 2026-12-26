@@ -316,13 +316,20 @@ export const RosterTab = {
       }
     }
 
-    async function toggleFlag(row, field) {
+    /**
+     * A click ticks the box before anything is saved. A failed save leaves the bound value
+     * as it was, so Vue patches nothing, and the box is set back by hand.
+     */
+    async function toggleFlag(row, field, box) {
       const body = await run(() => api.updateRosterRow(
         { user_id: row.user_id, [field]: !row[field] }, eventId.value));
       if (body && body.row) {
         Object.assign(row, body.row);
         if (body.expected_purse != null) session.expectedPurse = body.expected_purse;
         rosterRowWritten();
+      } else {
+        const stored = rosterById.value.get(row.user_id);
+        box.checked = !!(stored && stored[field]);
       }
     }
 
@@ -483,16 +490,17 @@ export const RosterTab = {
                         && selectedRosterRow.payment_method === p.value">✓</span>
           </button>
         </div>
-        <div class="lm-row2">
+        <!-- Keyed by player, so a box clicked for one is never reused to show another. -->
+        <div class="lm-row2" :key="selectedRosterRow.user_id">
           <label><input type="checkbox" :disabled="isReadOnly || busy"
                         :checked="selectedRosterRow.fee_waived"
-                        @change="toggleFlag(selectedRosterRow, 'fee_waived')" /> Fee waived</label>
+                        @change="toggleFlag(selectedRosterRow, 'fee_waived', $event.target)" /> Fee waived</label>
           <label><input type="checkbox" :disabled="isReadOnly || busy"
                         :checked="selectedRosterRow.renting"
-                        @change="toggleFlag(selectedRosterRow, 'renting')" /> Renting a paddle</label>
+                        @change="toggleFlag(selectedRosterRow, 'renting', $event.target)" /> Renting a paddle</label>
           <label><input type="checkbox" :disabled="isReadOnly || busy"
                         :checked="selectedRosterRow.to_be_promoted"
-                        @change="toggleFlag(selectedRosterRow, 'to_be_promoted')" /> To be promoted</label>
+                        @change="toggleFlag(selectedRosterRow, 'to_be_promoted', $event.target)" /> To be promoted</label>
         </div>
         <button class="btn btn-ghost" type="button" style="margin-top:12px"
                 :disabled="isReadOnly || busy"
