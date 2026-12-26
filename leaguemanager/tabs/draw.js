@@ -95,10 +95,7 @@ export const DrawTab = {
     function restore() {
       if (restored || !session.loaded) return;
       restored = true;
-      if (session.settings) {
-        if (session.settings.table_count) tableCount.value = session.settings.table_count;
-        if (session.settings.promotion_gap != null) promotionGap.value = session.settings.promotion_gap;
-      }
+      applySettings();
       // Ticket 23 Q17: the uncommitted draw survives an F5. Between ticket 05 (the
       // whole draw client-side) and ticket 19 (only the SCORE draft persisted), an
       // accidental F5 at 7:20pm -- after six hand-moves -- lost all of it silently.
@@ -114,6 +111,13 @@ export const DrawTab = {
     }
     onMounted(restore);
     watch(() => session.loaded, restore);
+
+    /** The table count and promotion gap the server holds. */
+    function applySettings() {
+      const st = session.settings || {};
+      if (st.table_count) tableCount.value = st.table_count;
+      if (st.promotion_gap != null) promotionGap.value = st.promotion_gap;
+    }
 
     // ------------------------------------------------------------ the roster
 
@@ -525,6 +529,8 @@ export const DrawTab = {
         unlocked.value = false;
       } catch (err) {
         banner.value = errorOf(err);
+        // The server knows before this page does, and its word ends the re-draw.
+        if (banner.value.code === 'RESULTS_APPLIED') session.resultsApplied = true;
       } finally {
         busy.value = false;
       }
@@ -548,15 +554,42 @@ export const DrawTab = {
       }
     }
 
-    function discard() {
-      if (!window.confirm('Discard this draw and recalculate from the roster?')) return;
+    function resetEdits() {
       moves.value = {};
       customSpec.value = null;
       specError.value = null;
       solutionIndex.value = 0;
-      banner.value = null;
+    }
+
+    function forgetDraft() {
       if (eventId.value != null) clearDraw(window.sessionStorage, eventId.value);
       drafts.draw = null;
+    }
+
+    /** Back to the committed draw, keeping nothing of the re-draw. */
+    function leaveRedraw() {
+      resetEdits();
+      applySettings();
+      forgetDraft();
+      unlocked.value = false;
+    }
+
+    // A night is rated once, so a re-draw still open then can never be committed.
+    watch(() => unlocked.value && session.resultsApplied, (dead) => { if (dead) leaveRedraw(); });
+
+    /** With a draw committed this cancels the re-draw; without one it starts the draft over. */
+    function discard() {
+      const cancelling = drawCommitted.value;
+      if (!window.confirm(cancelling
+        ? 'Drop this re-draw and go back to the committed draw?'
+        : 'Discard this draw and recalculate from the roster?')) return;
+      banner.value = null;
+      if (cancelling) {
+        leaveRedraw();
+        return;
+      }
+      resetEdits();
+      forgetDraft();
     }
 
     /**
@@ -569,15 +602,10 @@ export const DrawTab = {
      */
     function redraw() {
       if (isReadOnly.value || appliedReason.value || scoresExist.value || unsentScores.value) return;
-      const st = session.settings || {};
-      if (st.table_count) tableCount.value = st.table_count;
-      if (st.promotion_gap != null) promotionGap.value = st.promotion_gap;
-      moves.value = {};
-      customSpec.value = null;
-      specError.value = null;
+      applySettings();
+      resetEdits();
       banner.value = null;
-      solutionIndex.value = 0;
-      const want = norm(st.spec);
+      const want = norm((session.settings || {}).spec);
       if (want) {
         const i = solutions.value.findIndex((x) => norm(x.cfg) === want);
         if (i >= 0) solutionIndex.value = i;
@@ -798,16 +826,17 @@ export const DrawTab = {
           <p v-for="p in blocking" :key="p" class="lm-reason">{{ p }}</p>
           <p v-for="p in problems" :key="'w' + p" class="lm-saved"
              v-show="!blocking.includes(p)">{{ p }}</p>
+          <!-- Cancelling a re-draw changes only this tab, so it needs no lease. -->
           <button class="btn btn-secondary btn-block" style="margin-top:12px" type="button"
-                  :disabled="isReadOnly" @click="discard">
-            Discard and recalculate
+                  :disabled="busy || (!drawCommitted && isReadOnly)" @click="discard">
+            {{ drawCommitted ? 'Cancel re-draw' : 'Discard and recalculate' }}
           </button>
         </template>
       </div>
 
       <!-- PUBLISH BRACKETS. Always rendered, never conditionally mounted: every other
-           gated control in this app renders and explains itself (printing.js:118,
-           finalize.js step 1), and a card that appears only once it is usable never
+           gated control in this app renders and explains itself ('printReason' in
+           printing.js, finalize.js step 1), and a card that appears only once it is usable never
            teaches the operator that the step exists. It is a card of its own rather than
            a fourth button in the one above, because that card's frozen branch is
            deliberately single-purpose -- the one control is the way back out -- and a
@@ -832,7 +861,7 @@ export const DrawTab = {
              that row then says both. -->
         <p v-if="notice === 'stale'" class="lm-reason">
           The draw was committed again after this page went up, so the published brackets
-          show the earlier draw — publish again to update them.
+          show the earlier draw<template v-if="canPublish"> — publish again to update them</template>.
         </p>
 
         <!-- Lease-gated too, because a dry run creates real Git objects. -->

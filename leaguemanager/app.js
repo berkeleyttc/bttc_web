@@ -30,7 +30,8 @@ const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
 import { isAuthExpired, LEASE_LOST, remedyFor, ApiError } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
-  readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, draftsToRestore, operatorFromToken,
+  readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, clearDraw, draftsToRestore,
+  operatorFromToken,
 } from './persist.js';
 import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
@@ -534,6 +535,14 @@ const Shell = {
       writeDraft(window.sessionStorage, eventId.value,
         unsentDraft(drafts.scores, drafts.savedScores));
     }, { deep: true });
+
+    // Results are rated once, so a re-draw draft can never be committed after them. Here
+    // and not only in Draw List, which may not be open: the draft counts as unsaved work.
+    watch(() => session.resultsApplied && !!drafts.draw, (dead) => {
+      if (!dead) return;
+      if (eventId.value != null) clearDraw(window.sessionStorage, eventId.value);
+      drafts.draw = null;
+    });
 
     // The one place this app touches an element outside its own render tree, and it
     // is the shell that does it. `print.css:131` puts the preview opt-in on
