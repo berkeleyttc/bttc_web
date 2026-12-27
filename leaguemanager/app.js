@@ -540,7 +540,8 @@ const Shell = {
     watch([() => drafts.scores, () => drafts.savedScores], () => {
       if (eventId.value == null) return;
       writeDraft(window.sessionStorage, eventId.value,
-        unsentDraft(drafts.scores, drafts.savedScores), seatsOf(session.groups));
+        unsentDraft(drafts.scores, drafts.savedScores),
+        { seats: seatsOf(session.groups), saved: drafts.savedScores });
     }, { deep: true });
 
     // Results are rated once, so a re-draw draft can never be committed after them. Here
@@ -804,9 +805,9 @@ const Shell = {
         <div v-if="rosterChangedNotice" class="lm-banner">
           <span class="lm-who">{{ rosterChangedNotice }}</span>
         </div>
-        <div v-if="ui.droppedScores.length" class="lm-banner">
-          <span class="lm-who">{{ ui.droppedScores.join(' ') }}</span>
-          <button class="btn btn-secondary" @click="ui.droppedScores = []">OK</button>
+        <div v-if="ui.scoreNotices.length" class="lm-banner">
+          <span class="lm-who">{{ ui.scoreNotices.join(' ') }}</span>
+          <button class="btn btn-secondary" @click="ui.scoreNotices = []">OK</button>
         </div>
         <!-- The INCUMBENT side, and it is a fourth banner. 'store.js' and 'app.css'
              both record ticket 28 Q10 declining a third; this reopens that knowingly,

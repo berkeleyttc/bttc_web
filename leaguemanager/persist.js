@@ -82,18 +82,18 @@ function remove(storage, key) {
  * `g<gi>_<idA>_<idB>`, baking the group index into the key so a re-draw silently
  * orphans every score (ticket 23 Q6).
  *
- * Beside it, `seats`: who sat at those seeds when the scores were typed, as `score-entry.js`
- * `seatsOf` makes it. The draw can change before the page is loaded again, and `reseedDrafts`
- * needs both. A draft may have none, and is still read.
+ * Beside it, what `score-entry.js` `reseedDrafts` needs to put the draft over an evening that
+ * changed before the page was loaded again: `seats`, who sat at those seeds, and `saved`, the
+ * server's scores as they were then. A draft may have neither, and is still read.
  *
- * Returns `{ scores, seats }`.
+ * Returns `{ scores, seats, saved }`.
  */
 export function readDraft(storage, eventId) {
   const stored = readJson(storage, draftKey(eventId));
   if (!stored || stored.v !== DRAFT_VERSION || typeof stored.groups !== 'object') {
-    return { scores: {}, seats: {} };
+    return { scores: {}, seats: {}, saved: {} };
   }
-  return { scores: stored.groups || {}, seats: stored.seats || {} };
+  return { scores: stored.groups || {}, seats: stored.seats || {}, saved: stored.saved || {} };
 }
 
 /**
@@ -104,9 +104,9 @@ export function readDraft(storage, eventId) {
  * read-only rather than discarded, so that taking the lease back still has something
  * to commit.
  */
-export function writeDraft(storage, eventId, groups, seats) {
+export function writeDraft(storage, eventId, groups, { seats, saved } = {}) {
   if (Object.keys(groups).length === 0) { remove(storage, draftKey(eventId)); return true; }
-  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups, seats });
+  return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups, seats, saved });
 }
 
 // ----------------------------------------------------------------- the draw draft
@@ -179,7 +179,7 @@ export function clearDraw(storage, eventId) {
  */
 export function draftsToRestore(storage, { loaded, eventId }, nextEventId) {
   if (loaded && eventId === nextEventId) return null;
-  if (nextEventId == null) return { scores: {}, seats: {}, draw: null };
+  if (nextEventId == null) return { scores: {}, seats: {}, saved: {}, draw: null };
   return { ...readDraft(storage, nextEventId), draw: readDraw(storage, nextEventId) };
 }
 

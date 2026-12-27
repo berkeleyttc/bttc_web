@@ -203,29 +203,30 @@ export function seatsOf(groups) {
     Object.fromEntries(g.players.map((p) => [p.seed, p.user_id]))]));
 }
 
+const sameCell = (x, y) => x === y || (!!x && !!y && x.a === y.a && x.b === y.b);
+
 /**
- * The drafts after a session read. A clean group takes the server's copy, so another
- * operator's correction shows; a dirty one keeps what was typed.
+ * The drafts after a session read: the server's copy, with what the operator changed on top.
  *
- * Cells are keyed by seed, but a score belongs to two people. So in a group whose seating
- * changed (`was` against `now`), each cell that differs from `saved` follows its two players
- * to their new seeds, and to their new group if they moved together. If they are no longer
- * in one group it is dropped, and `dropped` counts those by the group they were typed in.
- * With no draw at all, the drafts go and nothing is counted.
+ * A cell was changed if it differs from `saved`, the server's copy the operator was looking
+ * at, a cell they erased included. Only those win. Every other cell is the server's, so what
+ * another desk has saved or cleared since shows, and a submit cannot undo it.
  *
- * `restored` is what a reload read back from storage, `{ scores, seats }`, and it stands in
- * for `draft` and `was`. There is no old shadow to compare it with, and none is needed: only
- * unsent groups are stored, so being there is what makes a group unsent -- `{}`, a clear that
- * was not sent, included. A group stored without its seats is taken as seated as it is now.
+ * Cells are keyed by seed, but a score belongs to two people. So a changed cell follows its
+ * two players from `was` to their seeds in `now`, and to their new group if they moved
+ * together. If they are no longer in one group it is dropped. With no draw at all, the drafts
+ * go and nothing is counted.
  *
- * Returns `{ scores, reseated, dropped }`; `reseated` lists the groups whose seating changed.
+ * A stored draft can lack `was` and `saved` for a group: it is then taken as seated as it is
+ * now, and every cell in it as typed.
+ *
+ * Returns `{ scores, reseated, dropped, clashed }`: the groups whose seating changed; how many
+ * cells were dropped, by the group they were typed in; and how many the server changed too, to
+ * something else, by the group they are in now.
  */
-export function reseedDrafts({ draft, saved, was, shadow, now, restored = null }) {
-  const from = restored ? restored.scores : draft;
-  const before = restored ? restored.seats : was;
-  const base = restored ? {} : saved;
-  const reseated = Object.keys(before)
-    .filter((g) => JSON.stringify(before[g]) !== JSON.stringify(now[g]));
+export function reseedDrafts({ draft, saved, was, shadow, now }) {
+  const reseated = Object.keys(was)
+    .filter((g) => JSON.stringify(was[g]) !== JSON.stringify(now[g]));
   const place = new Map();                     // user_id -> [group, seed]
   for (const [g, seats] of Object.entries(now)) {
     for (const [seed, id] of Object.entries(seats)) place.set(id, [g, Number(seed)]);
@@ -233,38 +234,55 @@ export function reseedDrafts({ draft, saved, was, shadow, now, restored = null }
 
   const scores = copy(shadow);
   const dropped = {};
-  for (const g of Object.keys(from)) {
-    if (!restored && !dirty(from[g], base[g])) continue;
-    if (!reseated.includes(g)) {
-      if (shadow[g]) scores[g] = from[g];
-      continue;
-    }
-    const old = base[g] || {};
-    for (const k of new Set([...Object.keys(from[g]), ...Object.keys(old)])) {
-      const cell = from[g][k];                 // absent when a saved score was erased
-      if (cell && old[k] && cell.a === old[k].a && cell.b === old[k].b) continue;
-      const [lo, hi] = k.split('_').map((seed) => place.get(before[g][seed]));
-      if (lo && hi && lo[0] === hi[0]) {
-        const flip = lo[1] > hi[1];
-        const key = flip ? hi[1] + '_' + lo[1] : lo[1] + '_' + hi[1];
-        if (!cell) delete scores[lo[0]][key];
-        else scores[lo[0]][key] = flip ? { a: cell.b, b: cell.a } : { a: cell.a, b: cell.b };
-      } else if (cell && place.size) {
-        dropped[g] = (dropped[g] || 0) + 1;
+  const clashed = {};
+  const count = (tally, g) => { tally[g] = (tally[g] || 0) + 1; };
+  for (const [g, cells] of Object.entries(draft)) {
+    const old = saved[g] || {};
+    const seats = was[g] || now[g] || {};
+    for (const k of new Set([...Object.keys(cells), ...Object.keys(old)])) {
+      if (sameCell(cells[k], old[k])) continue;
+      const [lo, hi] = k.split('_').map((seed) => place.get(seats[seed]));
+      if (!lo || !hi || lo[0] !== hi[0]) {
+        if (cells[k] && place.size) count(dropped, g);
+        continue;
       }
+      const flip = lo[1] > hi[1];
+      const turn = (c) => c && (flip ? { a: c.b, b: c.a } : { a: c.a, b: c.b });
+      const key = flip ? hi[1] + '_' + lo[1] : lo[1] + '_' + hi[1];
+      const mine = turn(cells[k]);
+      const theirs = shadow[lo[0]][key];
+      if (saved[g] && !sameCell(theirs, turn(old[k])) && !sameCell(theirs, mine)) {
+        count(clashed, lo[0]);
+      }
+      if (mine) scores[lo[0]][key] = mine;
+      else delete scores[lo[0]][key];
     }
   }
-  return { scores, reseated, dropped };
+  return { scores, reseated, dropped, clashed };
+}
+
+/** The groups a tally names, in order, and its sum. */
+function tallied(tally) {
+  const groups = Object.keys(tally).map(Number).sort((a, b) => a - b);
+  return { groups, n: groups.reduce((sum, g) => sum + tally[g], 0) };
 }
 
 /** What to tell the operator about `reseedDrafts`' `dropped`, or `null`. */
 export function droppedNotice(dropped) {
-  const groups = Object.keys(dropped).map(Number).sort((a, b) => a - b);
-  if (!groups.length) return null;
-  const n = groups.reduce((sum, g) => sum + dropped[g], 0);
+  const { groups, n } = tallied(dropped);
+  if (!n) return null;
   return 'The draw’s seating changed. ' + n + (n === 1 ? ' score' : ' scores') + ' typed for '
     + groupsNamed(groups) + ' had not been saved and ' + (n === 1 ? 'was' : 'were')
     + ' dropped, because the players are no longer in the same group.';
+}
+
+/** What to tell the operator about `reseedDrafts`' `clashed`, or `null`. */
+export function clashedNotice(clashed) {
+  const { groups, n } = tallied(clashed);
+  if (!n) return null;
+  return 'The saved scores of ' + groupsNamed(groups) + ' changed while you had changes there '
+    + 'that were not submitted. ' + (n === 1 ? '1 score differs. Yours is' : n
+    + ' scores differ. Yours are') + ' on screen and not saved. Check the score sheet, then submit.';
 }
 
 /**

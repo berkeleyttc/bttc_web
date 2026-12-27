@@ -26,7 +26,7 @@
  */
 const { reactive, computed } = window.Vue;
 
-import { unsentGroups, shadowFromSession, seatsOf, reseedDrafts, droppedNotice } from './score-entry.js';
+import { unsentGroups, shadowFromSession, seatsOf, reseedDrafts, droppedNotice, clashedNotice } from './score-entry.js';
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
 import { drawOutOfDate, rosterChangedInPlay, playStarted } from './draw-seats.js';
@@ -69,8 +69,8 @@ export const session = reactive({
  */
 export function applySession(payload, restored = null) {
   if (!payload) return;
-  const saved = drafts.savedScores;
-  const was = seatsOf(session.groups);
+  const from = restored
+    || { scores: drafts.scores, saved: drafts.savedScores, seats: seatsOf(session.groups) };
   session.event = payload.event ?? null;
   session.settings = payload.settings ?? null;
   session.roster = payload.roster ?? [];
@@ -85,15 +85,14 @@ export function applySession(payload, restored = null) {
   session.rrPublish = payload.rr_publish ?? {};
   session.drawCommitted = !!payload.draw_committed;
   session.bracketsStale = !!payload.brackets_stale;
-  const { scores, reseated, dropped } = reseedDrafts({
-    draft: drafts.scores, saved, was,
-    shadow: drafts.savedScores, now: seatsOf(session.groups), restored,
+  const { scores, reseated, dropped, clashed } = reseedDrafts({
+    draft: from.scores, saved: from.saved, was: from.seats,
+    shadow: drafts.savedScores, now: seatsOf(session.groups),
   });
   drafts.scores = scores;
-  // The operator has not seen these scores in their new seats, so they do not send themselves.
-  for (const g of reseated) scoring.waiting.delete(Number(g));
-  const notice = droppedNotice(dropped);
-  if (notice) ui.droppedScores.push(notice);
+  // These are not as the operator last saw them, so they do not send themselves.
+  for (const g of [...reseated, ...Object.keys(clashed)]) scoring.waiting.delete(Number(g));
+  ui.scoreNotices.push(...[droppedNotice(dropped), clashedNotice(clashed)].filter(Boolean));
   rosterIsCurrent();
   session.loaded = true;
 }
@@ -299,7 +298,7 @@ export const ui = reactive({
   // order the server returns anyway.
   rosterSort: 'added',        // 'added' | 'rating' | 'name'
   rosterSortDir: 'desc',      // 'desc' | 'asc'
-  droppedScores: [],          // sentences, shown until the operator has read them
+  scoreNotices: [],           // sentences, shown until the operator has read them
 });
 
 /** Ticket 19 Q15: it follows the operator OUT of the Scores view. */

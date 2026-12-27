@@ -28,7 +28,7 @@ import {
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
   shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
-  mergeLanded, unsentProblem, seatsOf, droppedNotice,
+  mergeLanded, unsentProblem, seatsOf, droppedNotice, clashedNotice,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -221,13 +221,41 @@ describe('the drafts against the server copy', () => {
     assert.deepEqual(unsentGroups({}, shadow()), [], 'a group never opened is not a clear');
   });
 
-  it('a clean group takes another operator’s correction; a dirty one keeps its draft', () => {
-    const draft = shadow(); draft[2]['1_2'].b = '1';
-    const now = shadow(); now[1]['1_2'].b = '2'; now[2]['1_2'].b = '3';
-    const next = reseed({ draft, saved: shadow(), shadow: now });
-    assert.deepEqual(next, { 1: { '1_2': { a: '3', b: '2' } }, 2: { '1_2': { a: 'D', b: '1' } } });
-    next[1]['1_2'].a = '0';
+  it('takes another desk’s scores, except over a cell the operator changed', () => {
+    const draft = shadow(); draft[1]['1_3'] = { a: '3', b: '0' };
+    const now = shadow();
+    now[1]['1_2'].b = '2'; now[1]['2_3'] = { a: '0', b: '3' }; now[2]['1_2'].b = '3';
+    const got = reseedDrafts({ draft, saved: shadow(), shadow: now, was: seats, now: seats });
+    assert.deepEqual(got.scores, { ...now, 1: { ...now[1], '1_3': { a: '3', b: '0' } } });
+    assert.deepEqual(got.clashed, {});
+    got.scores[1]['1_2'].a = '0';
     assert.equal(now[1]['1_2'].a, '3', 'the draft must not share cells with the shadow');
+  });
+
+  it('a cell both changed keeps the operator’s value, and is counted', () => {
+    const draft = shadow(); draft[1]['1_2'].b = '0'; draft[2] = {};
+    const now = shadow(); now[1]['1_2'].b = '2'; now[2]['1_2'].b = '3';
+    const got = reseedDrafts({ draft, saved: shadow(), shadow: now, was: seats, now: seats });
+    assert.deepEqual(got.scores, { 1: { '1_2': { a: '3', b: '0' } }, 2: {} });
+    assert.deepEqual(got.clashed, { 1: 1, 2: 1 });
+    // Once read, the new copy is the one the operator is looking at.
+    assert.deepEqual(reseedDrafts({
+      draft: got.scores, saved: now, shadow: now, was: seats, now: seats,
+    }).clashed, {});
+  });
+
+  it('a cell both changed to the same score is simply saved', () => {
+    const draft = shadow(); draft[1]['1_2'].b = '2';
+    const now = shadow(); now[1]['1_2'].b = '2';
+    const got = reseedDrafts({ draft, saved: shadow(), shadow: now, was: seats, now: seats });
+    assert.deepEqual(got.scores, now);
+    assert.deepEqual(got.clashed, {});
+  });
+
+  it('a draft that was stored does not bring back what another desk has cleared', () => {
+    const draft = shadow(); draft[1]['1_3'] = { a: '3', b: '0' };
+    assert.deepEqual(reseed({ draft, saved: shadow(), shadow: { 1: {}, 2: {} } }),
+      { 1: { '1_3': { a: '3', b: '0' } }, 2: {} });
   });
 
   it('keeps a clear that was not sent', () => {
@@ -238,25 +266,12 @@ describe('the drafts against the server copy', () => {
   it('drops every draft, and says nothing, when the draw is gone', () => {
     const draft = { ...shadow(), 1: { '1_2': { a: '0', b: '3' } } };
     assert.deepEqual(reseedDrafts({ draft, saved: shadow(), was: seats, shadow: {}, now: {} }),
-      { scores: {}, reseated: ['1', '2'], dropped: {} });
-  });
-
-  it('on a reload a stored group wins by being stored, an empty one included', () => {
-    // There is no old shadow after a reload, so `{}` against nothing would read as clean
-    // and the unsent clear would be lost.
-    const next = reseed({ restored: { scores: { 1: {} }, seats } });
-    assert.deepEqual(next, { 1: {}, 2: shadow()[2] });
-    assert.deepEqual(unsentGroups(next, shadow()), [1]);
+      { scores: {}, reseated: ['1', '2'], dropped: {}, clashed: {} });
   });
 
   it('an empty group the page merely rendered is not a clear', () => {
     const next = reseed({ draft: { 1: {} } });
     assert.deepEqual(next, shadow());
-  });
-
-  it('restored drafts replace the live ones, which belong to another event', () => {
-    const draft = { 2: { '1_2': { a: '0', b: '3' } } };
-    assert.deepEqual(reseed({ draft, restored: { scores: {}, seats: {} } }), shadow());
   });
 });
 
@@ -363,14 +378,14 @@ describe('typed scores follow their two players when the seating changes', () =>
 
   it('a restored draft moves by the seats stored with it, and stays put without them', () => {
     const now = draw([12, 11, 13], [21, 22, 23]);
-    const restored = (seats) => reseedDrafts({
-      draft: {}, saved: {}, was: {}, shadow: shadowFromSession(now, []), now: seatsOf(now),
-      restored: { scores: { 1: { '1_2': cell('3', '0') } }, seats },
+    const restored = (was, saved) => reseedDrafts({
+      draft: { 1: { '1_2': cell('3', '0') } }, was, saved,
+      shadow: shadowFromSession(now, []), now: seatsOf(now),
     });
     const stored = JSON.parse(JSON.stringify(seatsOf(before)));
-    assert.deepEqual(restored(stored).scores[1], { '1_2': cell('0', '3') });
-    assert.deepEqual(restored(stored).reseated, ['1']);
-    assert.deepEqual(restored({}).scores[1], { '1_2': cell('3', '0') });
+    assert.deepEqual(restored(stored, { 1: {} }).scores[1], { '1_2': cell('0', '3') });
+    assert.deepEqual(restored(stored, { 1: {} }).reseated, ['1']);
+    assert.deepEqual(restored({}, {}).scores[1], { '1_2': cell('3', '0') });
   });
 
   it('says how many were dropped, and from which groups', () => {
@@ -379,6 +394,78 @@ describe('typed scores follow their two players when the seating changes', () =>
       + 'had not been saved and was dropped, because the players are no longer in the same group.');
     assert.match(droppedNotice({ 10: 2, 2: 1 }),
       /3 scores typed for Groups 2 and 10 had not been saved and were dropped/);
+  });
+});
+
+describe('the drafts after a read, against a model that knows only people', () => {
+  // Three copies of the scores by pair of people: what the operator was looking at, what they
+  // typed, and what the server now has. The rule is one line per pair here, with no seeds, no
+  // groups to follow and nothing to turn round.
+  let state = 7;
+  const below = (n) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 65536) % n; };
+  const score = () => ['0', '1', '2', '3', 'D'][below(5)];
+  const shuffled = (ids) => ids.map((id) => [below(1000), id]).sort((x, y) => x[0] - y[0] || x[1] - y[1])
+    .map(([, id]) => id);
+  const drawOf = (ids, n) => Array.from({ length: n }, (_, i) => ({
+    ordinal: i + 1,
+    players: ids.filter((_id, k) => k % n === i).map((user_id, k) => ({ user_id, seed: k + 1 })),
+  }));
+  const pairs = (groups) => groups.flatMap((g) => g.players.flatMap((p, i) => g.players.slice(i + 1)
+    .map((q) => [p.user_id, q.user_id].sort((x, y) => x - y).join())));
+  const changed = (scores, of, odds) => {
+    const next = new Map(scores);
+    for (const pair of of) {
+      if (below(odds)) continue;
+      if (below(4)) next.set(pair, score() + score()); else next.delete(pair);
+    }
+    return next;
+  };
+  const only = (scores, of) => new Map([...scores].filter(([pair]) => of.includes(pair)));
+  const inSeats = (groups, scores) => shadowFromSession(groups, [...scores].map(([pair, games]) => {
+    const [user_a, user_b] = pair.split(',').map(Number);
+    return { user_a, user_b, games_a: games[0], games_b: games[1] };
+  }));
+  const sum = (tally) => Object.values(tally).reduce((x, y) => x + y, 0);
+
+  it('agrees over 4,000 random evenings', () => {
+    const seen = { dropped: 0, clashed: 0, kept: 0, still: 0 };
+    for (let round = 0; round < 4000; round += 1) {
+      const ids = Array.from({ length: 6 + below(8) }, (_, i) => i + 5);
+      const before = drawOf(shuffled(ids), 1 + below(3));
+      const after = below(2) ? before : drawOf(shuffled(ids.slice(below(2))), 1 + below(3));
+      if (after === before) seen.still += 1;
+      const was = pairs(before); const now = pairs(after);
+      const saved = changed(new Map(), was, 1 + below(3));
+      const typed = changed(saved, was, 1 + below(6));
+      const server = changed(only(saved, now), now, 1 + below(6));
+
+      const want = new Map(server); let dropped = 0; let clashed = 0;
+      for (const pair of was) {
+        const [old, mine, theirs] = [saved, typed, server].map((m) => m.get(pair));
+        if (mine === old) continue;
+        if (!now.includes(pair)) { if (mine) dropped += 1; continue; }
+        if (theirs !== old && theirs !== mine) clashed += 1;
+        if (mine) want.set(pair, mine); else want.delete(pair);
+        seen.kept += 1;
+      }
+
+      const got = reseedDrafts({
+        draft: inSeats(before, typed), saved: inSeats(before, saved), was: seatsOf(before),
+        shadow: inSeats(after, server), now: seatsOf(after),
+      });
+      assert.deepEqual(got.scores, inSeats(after, want), 'round ' + round);
+      assert.deepEqual([sum(got.dropped), sum(got.clashed)], [dropped, clashed], 'round ' + round);
+      seen.dropped += dropped; seen.clashed += clashed;
+    }
+    for (const [what, n] of Object.entries(seen)) assert.ok(n > 500, what + ' was hardly tried: ' + n);
+  });
+
+  it('says which groups changed underneath the operator', () => {
+    assert.equal(clashedNotice({}), null);
+    assert.equal(clashedNotice({ 2: 1 }), 'The saved scores of Group 2 changed while you had '
+      + 'changes there that were not submitted. 1 score differs. Yours is on screen and not '
+      + 'saved. Check the score sheet, then submit.');
+    assert.match(clashedNotice({ 10: 2, 2: 1 }), /of Groups 2 and 10 .* 3 scores differ\. Yours are on/);
   });
 });
 

@@ -132,14 +132,15 @@ describe('the score draft — ticket 19 Q9', () => {
   it('round-trips the { group: { loSeed_hiSeed: {a,b} } } shape', () => {
     const s = fakeStorage();
     const seats = { 6: { 1: 30, 2: 20, 3: 10 }, 7: { 1: 40, 2: 50 } };
-    writeDraft(s, EVENT, draft, seats);
-    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats });
+    const saved = { 6: { '1_2': { a: '3', b: '0' } }, 7: {} };
+    writeDraft(s, EVENT, draft, { seats, saved });
+    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats, saved });
   });
 
-  it('still reads a draft stored without its seats', () => {
+  it('still reads a draft stored without its seats or the saved scores', () => {
     const s = fakeStorage();
     s.setItem(draftKey(EVENT), JSON.stringify({ v: DRAFT_VERSION, groups: draft }));
-    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats: {} });
+    assert.deepEqual(readDraft(s, EVENT), { scores: draft, seats: {}, saved: {} });
   });
 
   it('preserves all four did-not-happen spellings distinctly', () => {
@@ -188,9 +189,9 @@ describe('which drafts a session read restores', () => {
 
   it('swaps to the new event’s drafts when the event changes', () => {
     assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, 42),
-      { scores: {}, seats: {}, draw: null });
+      { scores: {}, seats: {}, saved: {}, draw: null });
     assert.deepEqual(draftsToRestore(stored(), { loaded: true, eventId: EVENT }, null),
-      { scores: {}, seats: {}, draw: null });
+      { scores: {}, seats: {}, saved: {}, draw: null });
   });
 });
 
