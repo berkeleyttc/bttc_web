@@ -710,7 +710,7 @@ describe('a session read is never older than a write that was answered during it
 });
 
 describe('a read that never answers', () => {
-  it('ends after the limit as a lost connection; a write is left alone', async (t) => {
+  it('ends after the limit and says so; a write is left alone', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { calls, client } = heldHarness();
     const read = client.getSession(9).then(() => null, (e) => e);
@@ -718,7 +718,10 @@ describe('a read that never answers', () => {
     t.mock.timers.tick(READ_TIMEOUT_MS - 1);
     assert.equal(calls[0].signal.aborted, false);
     t.mock.timers.tick(1);
-    assert.equal((await read).message, 'Could not load — no connection to the server.');
+    const err = await read;
+    assert.equal(err.message,
+      'Could not load — the server is taking too long to answer. Try again in a moment.');
+    assert.equal(outcomeUnknown(err), true);
     assert.equal(calls[1].signal, undefined);
   });
 });

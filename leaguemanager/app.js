@@ -27,7 +27,7 @@
  */
 const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
 
-import { isAuthExpired, LEASE_LOST, remedyFor, ApiError } from './api.js';
+import { isAuthExpired, LEASE_LOST, remedyFor, ApiError, outcomeUnknown } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
   readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, clearDraw, draftsToRestore,
@@ -175,14 +175,17 @@ const Shell = {
     /** The lease was granted, but not the evening to edit. The next poll reads it again. */
     const eveningUnread = ref(false);
 
-    /** Every lock reply after the cold load comes through here. See `settleLease`. */
-    async function settleLock(payload) {
+    /**
+     * Every lock reply comes through here. See `settleLease`. `fresh` says the evening was
+     * read a moment ago, so it is not read again.
+     */
+    async function settleLock(payload, fresh = false) {
       const settled = await settleLease({
         prev: lock.holder,
         payload,
         me: thisTab(),
         reload: async () => {
-          try { return await loadEvening(); } catch (err) { return false; }
+          try { return fresh || await loadEvening(); } catch (err) { return false; }
         },
         apply: applyLock,
       });
@@ -212,10 +215,10 @@ const Shell = {
      * out someone else holds the lease at `POST /rr/draw`, after all the work rather
      * than before it.
      */
-    async function acquireLease(settle = settleLock) {
+    async function acquireLease(fresh = false) {
       try {
         lock.yielded = false;
-        await settle(await api.acquireLock(eventId.value));
+        await settleLock(await api.acquireLock(eventId.value), fresh);
         leaseError.value = '';
       } catch (err) {
         // Who holds it is painted here; what else to say about the refusal is the caller's.
@@ -239,10 +242,13 @@ const Shell = {
      * precondition field on any endpoint" stands unchanged.
      */
     async function pollLock() {
+      // The first load failed. Whoever holds the lease, there is nothing on screen without it.
+      const missing = !session.loaded || !members.loaded;
+      if (missing && !(await firstLoad())) return;
       let body;
       try {
         body = await api.getLock(eventId.value);
-        if (!(await settleLock(body))) return;
+        if (!(await settleLock(body, missing))) return;
       } catch (err) {
         // Left silent on purpose (an expired login has already raised the overlay): a
         // dropped poll on gym wifi is not news, and another is already scheduled. Ticket
@@ -278,7 +284,7 @@ const Shell = {
       // an unbounded loop between two tabs, each politely taking turns stealing.
       if (!body.holder && booted.value && !takingOver.value && !lock.yielded) {
         // Silent like the read above: the next poll tries again.
-        await acquireLease().catch(() => {});
+        await acquireLease(missing).catch(() => {});
         return;
       }
       leaseError.value = '';
@@ -509,7 +515,23 @@ const Shell = {
       return true;
     }
 
+    /**
+     * `loadEvening` for a page that has none yet. A failure is shown, and the next poll tries
+     * again: false.
+     */
+    async function firstLoad() {
+      try {
+        return await loadEvening();
+      } catch (err) {
+        const text = err instanceof ApiError ? (err.remedy || err.message) : String(err);
+        fatal.value = outcomeUnknown(err)
+          ? text.replace(/ Try again in a moment\.$/, '') + ' Trying again…' : text;
+        return false;
+      }
+    }
+
     async function boot() {
+      pollInFlight = true;                     // a click now must not start a poll beside this
       try {
         // **Recover WHO WE ARE before anything consults the lease.**
         //
@@ -521,16 +543,16 @@ const Shell = {
         // the lease from himself and changed nothing. See `operatorFromToken`.
         const claims = operatorFromToken((readAuth(window.sessionStorage) || {}).token);
         if (claims) lock.userId = claims.user_id;
-        const fresh = await loadEvening();
+        if (!(await firstLoad())) return;
 
-        // Applied as it comes when the evening was read a moment ago. A holder is no news:
-        // the banner names them. Anything else is said there, and the poll tries again.
-        await acquireLease(fresh ? applyLock : settleLock)
+        // A holder is no news: the banner names them. Anything else is said there, and the
+        // poll tries again.
+        await acquireLease(true)
           .catch((err) => { if (!err.extras?.holder) leaseFailed(err); });
         await pollLock();
+      } finally {
+        pollInFlight = false;
         schedulePoll();
-      } catch (err) {
-        fatal.value = err instanceof ApiError ? (err.remedy || err.message) : String(err);
       }
     }
 

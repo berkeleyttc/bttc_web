@@ -273,6 +273,9 @@ function noConnection(method, auth, lease) {
     : 'No connection — this may not have been saved.';
 }
 
+/** A read that was given up on after `READ_TIMEOUT_MS`. */
+const TOO_LONG = 'Could not load — the server is taking too long to answer. Try again in a moment.';
+
 /**
  * `noConnection`'s counterpart for `PROXY_ERROR` and for a gateway's own 5xx: this device
  * reached the site, and no answer came from the server. Either can follow a connection that
@@ -339,8 +342,9 @@ function withSessionId(path, sessionId) {
 
 /**
  * How long a read may take. A connection that hangs is not a failure to the browser for
- * minutes, and scores wait while Reload session is reading. A write has no limit: giving up
- * on one would leave it unknown whether it was saved.
+ * minutes, and scores wait while Reload session is reading. It holds for the first load too,
+ * because `app.js` keeps trying and a server that was asleep is awake by the next try. A write
+ * has no limit: giving up on one would leave it unknown whether it was saved.
  */
 export const READ_TIMEOUT_MS = 15000;
 
@@ -442,8 +446,9 @@ export function createClient({
     let response;
     let parsed;
     let timer = null;
+    let limit = null;
     if (method === 'GET') {
-      const limit = new AbortController();
+      limit = new AbortController();
       init.signal = limit.signal;
       timer = setTimeout(() => limit.abort(), READ_TIMEOUT_MS);
     }
@@ -454,7 +459,7 @@ export function createClient({
       throw new ApiError({
         status: 0,
         code: null,
-        detail: noConnection(method, auth, lease),
+        detail: limit?.signal.aborted ? TOO_LONG : noConnection(method, auth, lease),
         extras: { cause: String(err) },
       });
     } finally {
