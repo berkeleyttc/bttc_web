@@ -73,7 +73,8 @@ const { ref, reactive, computed } = window.Vue;
 
 import { api } from '../client.js';
 import { errorOf, rereadAfterSave } from '../api.js';
-import { session, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
+import { session, drafts, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
+import { unsentProblem } from '../score-entry.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf, publishTime,
 } from '../publish.js';
@@ -243,31 +244,42 @@ export const FinalizeTab = {
       return out;
     });
 
-    const canApply = computed(() => !isReadOnly.value && drawCommitted.value && !busy.value);
+    /**
+     * Scores typed and not sent. The server rates and renders the old ones, and cannot know.
+     * It stops everything here that uses or shows scores, so not the take-down.
+     */
+    const unsentReason = computed(() => {
+      const problem = unsentProblem(drafts.scores, drafts.savedScores);
+      return problem && problem + ' Submit them on the Scores tab first.';
+    });
+
+    const canApply = computed(() => !isReadOnly.value && drawCommitted.value && !busy.value
+      && !unsentReason.value);
 
     const applyReason = computed(() => {
       if (isReadOnly.value) return 'another operator holds the editor lease';
       if (!drawCommitted.value) return 'there is no draw yet';
-      return '';
+      return unsentReason.value || '';
     });
 
-    const canPublish = computed(() => !isReadOnly.value && !busy.value);
+    const canPublish = (scope) => !isReadOnly.value && !busy.value
+      && !(scope === 'results' && unsentReason.value);
 
     // No `!isReadOnly` -- see the header. Rendering a page changes nothing.
     const canPreview = computed(() =>
-      session.resultsApplied && !session.resultsStale && !busy.value);
+      session.resultsApplied && !session.resultsStale && !busy.value && !unsentReason.value);
 
     const previewReason = computed(() => {
       if (!session.resultsApplied) return 'run Step 1 first — there is no page to render yet';
       if (session.resultsStale) return 'a score changed since the last run — re-run Step 1';
-      return '';
+      return unsentReason.value || '';
     });
 
     return {
       SCOPES, SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, session, isReadOnly, drawCommitted,
       busy, dryRun, rows, tagClass, publishTime,
       resultsBanner, generateResults, publish,
-      canApply, applyReason, canPublish,
+      canApply, applyReason, canPublish, unsentReason,
       previewHtml, previewPath, previewBytes, previewError, previewSrcdoc,
       previewResults, closePreview, canPreview, previewReason,
     };
@@ -354,7 +366,7 @@ export const FinalizeTab = {
       </p>
       <div class="lm-actions">
         <button v-for="s in SCOPES" :key="s" class="btn btn-secondary" type="button"
-                :disabled="!canPublish" @click="publish(s)">
+                :disabled="!canPublish(s)" @click="publish(s)">
           {{ busy === s ? 'Sending…' : BUTTON_LABEL[s] }}
         </button>
         <span class="lm-sp"></span>
@@ -364,6 +376,9 @@ export const FinalizeTab = {
           <input type="checkbox" v-model="dryRun" /> dry run (no ref update)
         </label>
       </div>
+      <p v-if="unsentReason && !isReadOnly" class="lm-reason">
+        {{ BUTTON_LABEL.results }}: {{ unsentReason }}
+      </p>
       <p class="text-muted" style="font-size:12px;margin-top:8px">
         <span v-for="s in SCOPES" :key="s" style="display:block">{{ SCOPE_LABEL[s] }}</span>
       </p>
