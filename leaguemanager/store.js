@@ -186,6 +186,7 @@ export const scoring = reactive({
   reloading: false,     // a banner's Reload session is reading
   waiting: new Set(),   // groups that filled up meanwhile, sent when it ends. No timer.
   banner: {},           // the last failure or warning, per group
+  slow: null,           // the group whose save has had no answer for a while
 });
 
 /**

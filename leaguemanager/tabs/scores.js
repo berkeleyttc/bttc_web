@@ -83,6 +83,9 @@ const FAIL_ACTIONS = {
   LEASE_HELD: [],
 };
 
+/** How long a save may be out before the operator is told. It is never given up on. */
+const SLOW_SAVE_MS = 20000;
+
 /** The words a banner uses for a failed call. */
 const said = (err) => (err instanceof ApiError ? (err.remedy || err.detail || err.message) : String(err));
 
@@ -262,11 +265,12 @@ export const ScoresTab = {
     const post = (g, auto) => alone(() => send(g, auto));
 
     /** One group's POST. Returns the group if it failed, else null. */
-    async function send(g, auto) {
+    async function send(g, auto, clear = false) {
       const players = (groupOf(g) || { players: [] }).players;
-      const payload = cellsToSend(draftOf(g), players);
+      const payload = clear ? [] : cellsToSend(draftOf(g), players);
 
       delete banner[g];
+      const slow = window.setTimeout(() => { scoring.slow = g; }, SLOW_SAVE_MS);
       try {
         const body = await api.submitScores(g, payload, eventId.value);
         // The evening itself, not only this view of it: `drafts.savedScores`, the panel and
@@ -304,6 +308,9 @@ export const ScoresTab = {
           group: g,
         };
         return g;
+      } finally {
+        window.clearTimeout(slow);
+        scoring.slow = null;
       }
     }
 
@@ -348,11 +355,14 @@ export const ScoresTab = {
     async function clearAll() {
       if (held()) return;
       if (!window.confirm(clearAllPrompt(session.groups))) return;
+      // All at once, and then sent as cleared whatever is in them: a score typed while the
+      // clears go out is a new one, and stays.
+      const groups = session.groups.map((g) => g.ordinal);
+      for (const g of groups) drafts.scores[g] = {};
       await alone(async () => {
-        for (const g of session.groups) {
+        for (const g of groups) {
           if (isReadOnly.value) break;
-          drafts.scores[g.ordinal] = {};
-          await send(g.ordinal, false);
+          await send(g, false, true);
         }
         return null;
       });
@@ -443,6 +453,13 @@ export const ScoresTab = {
         <span class="lm-sp"></span>
         <button class="btn btn-secondary" type="button" :disabled="held()"
                 @click="clearAll">Clear all groups</button>
+      </div>
+
+      <!-- Whichever group is open: no other save goes out before this one ends. -->
+      <div class="lm-banner" v-if="scoring.slow">
+        <span class="lm-who"><b>No answer yet for Group {{ scoring.slow }}</b> — the scores are
+          kept on this device. If this does not end, reload the page, then submit the groups
+          still marked unsaved.</span>
       </div>
 
       <!-- Failures land on the group that failed, inline, draft intact and editable.
