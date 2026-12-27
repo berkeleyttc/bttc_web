@@ -61,7 +61,7 @@ import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
   groupState, dirty as dirtyIn, savedComplete as savedCompleteIn, submitProblem, autoSubmitDue,
   pairsIn, clearGroupPrompt, clearAllPrompt, cellsToSend, takeWaiting,
-  mergeLanded,
+  mergeLanded, unsentNotice,
 } from '../score-entry.js';
 
 /** Everything that navigates. Arrow keys are deliberately NOT intercepted. */
@@ -253,6 +253,8 @@ export const ScoresTab = {
     });
     const canSubmit = computed(() => submitReason.value === '');
 
+    const unsent = computed(() => unsentNotice(draftOf(cur.value), savedOf(cur.value)));
+
     // ------------------------------------------------------------ the POST
 
     /**
@@ -390,7 +392,7 @@ export const ScoresTab = {
       session, cur, group, rows, total, flash, scoring, held, banner, isReadOnly,
       val, bad, invalidKeys, entered, hasInvalid, state, dirty, savedComplete,
       pairsOf, key, post, bannerAction, clearGroup, clearAll,
-      canSubmit, submitReason, showResults, rowFor, deltaFor,
+      canSubmit, submitReason, unsent, showResults, rowFor, deltaFor,
     };
   },
 
@@ -511,6 +513,8 @@ export const ScoresTab = {
         <button class="btn btn-secondary" type="button" :disabled="held()"
                 @click="clearGroup(cur)">Clear this group</button>
       </div>
+      <!-- Below the buttons, so neither they nor the grid move while a score is typed. -->
+      <p class="lm-reason lm-unsent" v-if="unsent">{{ unsent }}</p>
     </div>
   </div>
   `,

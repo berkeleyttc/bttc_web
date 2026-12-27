@@ -105,7 +105,12 @@ export function submitProblem(cells, saved, { readOnly, busy }) {
   if (busy) return 'saving…';
   const bad = invalidKeys(cells);
   if (bad.length) return pairProblem(cells[bad[0]].a, cells[bad[0]].b);
-  if (entered(cells) === 0) return 'nothing entered yet';
+  if (entered(cells) === 0) {
+    // Erased cells are deleted by clearing, not by submitting.
+    return Object.keys(saved || {}).length && !Object.keys(cells).length
+      ? 'the grid is empty — use Clear this group to delete the saved scores'
+      : 'nothing entered yet';
+  }
   if (!dirty(cells, saved)) return 'nothing to save';
   return null;
 }
@@ -120,6 +125,29 @@ export function submitProblem(cells, saved, { readOnly, busy }) {
 export function autoSubmitDue(cells, saved, pairs) {
   if (savedComplete(saved, pairs)) return false;
   return entered(cells) === pairs && !hasInvalid(cells) && dirty(cells, saved);
+}
+
+/** How many differences `unsentNotice` lists before it only counts them. */
+const UNSENT_LISTED = 5;
+
+/** A pair as the grid shows it, the lower seed's box first. */
+const shown = (c) => (c?.a || c?.b ? (c.a || 'blank') + '–' + (c.b || 'blank') : 'blank');
+
+/**
+ * Which cells of a saved group differ from the server's copy, or `null`. A full grid gives no
+ * other sign of the one a stray key changed. A group with no saved score has nothing to compare
+ * with. Saved scores come first, so the cap never hides a changed one behind new ones.
+ */
+export function unsentNotice(cells, saved) {
+  if (!Object.keys(saved || {}).length) return null;
+  const keys = [...new Set([...Object.keys(saved), ...Object.keys(cells || {})])]
+    .filter((k) => !sameCell((cells || {})[k], saved[k]))
+    .sort((x, y) => !saved[x] - !saved[y] || x.localeCompare(y, 'en', { numeric: true }));
+  if (!keys.length) return null;
+  const list = keys.slice(0, UNSENT_LISTED).map((k) => k.replace('_', ' v ') + ' — '
+    + (saved[k] ? 'saved ' + shown(saved[k]) : 'was blank') + ', now ' + shown((cells || {})[k]));
+  if (keys.length > UNSENT_LISTED) list.push('and ' + (keys.length - UNSENT_LISTED) + ' more');
+  return 'Not submitted: ' + list.join('; ') + '.';
 }
 
 /** Pairs in a group of `n`: the closed form `docs/10` section 2.2 draws its rows from. */

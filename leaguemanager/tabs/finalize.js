@@ -250,7 +250,8 @@ export const FinalizeTab = {
      */
     const unsentReason = computed(() => {
       const problem = unsentProblem(drafts.scores, drafts.savedScores);
-      return problem && problem + ' Submit them on the Scores tab first.';
+      return problem && problem
+        + ' Check them against the score sheet on the Scores tab, then submit.';
     });
 
     const canApply = computed(() => !isReadOnly.value && drawCommitted.value && !busy.value

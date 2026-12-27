@@ -28,7 +28,7 @@ import {
   dirty, savedComplete, submitProblem, autoSubmitDue,
   pairsIn, totalPairs, clearGroupPrompt, clearAllPrompt,
   shadowFromSession, reseedDrafts, unsentGroups, unsentDraft, cellsToSend, takeWaiting,
-  mergeLanded, unsentProblem, seatsOf, droppedNotice, clashedNotice,
+  mergeLanded, unsentProblem, unsentNotice, seatsOf, droppedNotice, clashedNotice,
 } from '../score-entry.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -551,5 +551,48 @@ describe('a re-draw waits for unsent scores', () => {
   it('clearing it unblocks, and a first commit is never blocked', () => {
     assert.equal(unsentProblem({ ...saved, 3: {} }, saved), null);
     assert.equal(unsentProblem({}, {}), null);
+  });
+});
+
+describe('the cells of a saved group that were not submitted', () => {
+  const saved = complete();
+  const with_ = (k, cell) => ({ ...complete(), [k]: cell });
+
+  it('lists a changed pair by player numbers, saved and now', () => {
+    assert.equal(unsentNotice(with_('1_2', { a: '1', b: '1' }), saved),
+      'Not submitted: 1 v 2 — saved 3–1, now 1–1.');
+  });
+
+  it('says blank for an erased pair or half of one, and keeps D and 0', () => {
+    const cells = with_('1_2', { a: '3', b: '' });
+    delete cells['1_3'];
+    cells['2_3'] = { a: '', b: '0' };
+    assert.equal(unsentNotice(cells, saved), 'Not submitted: 1 v 2 — saved 3–1, now 3–blank; '
+      + '1 v 3 — saved 0–3, now blank; 2 v 3 — saved D–2, now blank–0.');
+  });
+
+  it('lists a new pair after the saved ones', () => {
+    assert.equal(unsentNotice({ '1_2': { a: '0', b: '0' }, '1_3': { a: '3', b: '' } },
+      { '1_3': { a: '3', b: '1' } }),
+    'Not submitted: 1 v 3 — saved 3–1, now 3–blank; 1 v 2 — was blank, now 0–0.');
+  });
+
+  it('lists five, in grid order, and counts the rest', () => {
+    const keys = ['1_10', '1_2', '2_3', '1_3', '1_4', '1_5', '1_6'];
+    const all = Object.fromEntries(keys.map((k) => [k, { a: '3', b: '0' }]));
+    const text = unsentNotice({}, all);
+    assert.deepEqual(text.match(/\d+ v \d+/g), ['1 v 2', '1 v 3', '1 v 4', '1 v 5', '1 v 6']);
+    assert.match(text, /; and 2 more\.$/);
+  });
+
+  it('has nothing to say of an unchanged group, or one never saved', () => {
+    assert.equal(unsentNotice(complete(), saved), null);
+    assert.equal(unsentNotice(complete(), {}), null);
+    assert.equal(unsentNotice(complete(), undefined), null);
+  });
+
+  it('an erased group is sent to Clear this group', () => {
+    assert.match(submitProblem({}, saved, live), /use Clear this group/);
+    assert.equal(submitProblem({ '1_2': { a: '3', b: '' } }, saved, live), 'nothing entered yet');
   });
 });
