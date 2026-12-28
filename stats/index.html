@@ -215,15 +215,18 @@
             statsGrid.innerHTML = `
                 <div class="stat-card">
                     <div class="value">${ranked.toLocaleString('en-US')}</div>
-                    <div class="label">Ranked players</div>
+                    <div class="label">Active players</div>
+                    <div class="sub-info">played in the last year</div>
                 </div>
                 <div class="stat-card">
                     <div class="value">${playerCount.toLocaleString('en-US')}</div>
-                    <div class="label">Players all time</div>
+                    <div class="label">All-time players</div>
+                    <div class="sub-info">since 2005</div>
                 </div>
                 <div class="stat-card">
                     <div class="value">${totalTournaments.toLocaleString('en-US')}</div>
                     <div class="label">Round robins</div>
+                    <div class="sub-info">since 2005</div>
                 </div>
             `;
             document.getElementById('statsSummary').style.display = 'block';
