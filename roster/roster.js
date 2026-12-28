@@ -1,103 +1,11 @@
 // BTTC Round Robin Roster
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, startRequest, readSchedule, isRosterVisible
 
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
-const CACHE_KEYS = {
-  ROSTER: 'bttc_roster_cache',
-  EVENT_METADATA: 'bttc_event_metadata'
-};
-
-// Cache TTL configuration (in milliseconds)
-// Defaults from ENV or fallback to reasonable defaults
-const CACHE_TTL = {
-  ROSTER: (typeof ENV !== 'undefined' && ENV.CACHE_TTL_ROSTER ? ENV.CACHE_TTL_ROSTER : 45) * 1000,    // Default: 45 seconds
-  EVENT_METADATA: 24 * 60 * 60 * 1000  // 24 hours (event date never changes once set)
-};
-
-const getCachedData = (cacheKey, ttl) => {
-  try {
-    const cached = sessionStorage.getItem(cacheKey);
-    if (!cached) return null;
-
-    const { data, timestamp } = JSON.parse(cached);
-    const now = Date.now();
-    const age = now - timestamp;
-
-    // Check if cache is still valid (within TTL)
-    if (age < ttl) {
-      return { data, timestamp };
-    }
-
-    // Cache expired, remove it
-    sessionStorage.removeItem(cacheKey);
-    return null;
-  } catch (err) {
-    // Cache corrupted or unavailable, remove it
-    try {
-      sessionStorage.removeItem(cacheKey);
-    } catch {
-      // Ignore cleanup errors
-    }
-    return null;
-  }
-};
-
-const setCachedData = (cacheKey, data) => {
-  try {
-    const cacheEntry = {
-      data: data,
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(cacheKey, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable or quota exceeded, silently fail
-    // Cache is a performance optimization, not critical functionality
-  }
-};
-
-const clearCache = (cacheKey) => {
-  try {
-    sessionStorage.removeItem(cacheKey);
-  } catch {
-    // Ignore errors
-  }
-};
-
-// Helper functions for event metadata cache (shared with registration page)
-const getEventMetadataCache = () => {
-  try {
-    const cached = sessionStorage.getItem(CACHE_KEYS.EVENT_METADATA);
-    if (!cached) return null;
-
-    const { data, timestamp } = JSON.parse(cached);
-    const now = Date.now();
-    const age = now - timestamp;
-
-    // Check if cache is still valid (24 hours TTL)
-    if (age < CACHE_TTL.EVENT_METADATA) {
-      return data;
-    }
-
-    // Cache expired, remove it
-    sessionStorage.removeItem(CACHE_KEYS.EVENT_METADATA);
-    return null;
-  } catch (err) {
-    return null;
-  }
-};
-
-const setEventMetadataCache = (eventDate, eventType) => {
-  try {
-    const cacheEntry = {
-      data: { eventDate, eventType },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(CACHE_KEYS.EVENT_METADATA, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
-  }
-};
+// Time between updates of the list while the page is open
+const ROSTER_REFRESH = ((typeof ENV !== 'undefined' && ENV.ROSTER_REFRESH_SECONDS) || 60) * 1000;
+const ROSTER_RETRY = 15 * 1000;  // Time to the next try after one failed
 
 const RosterApp = {
   setup() {
@@ -109,18 +17,6 @@ const RosterApp = {
     const fallbackPlayerCap = typeof ENV !== 'undefined' ? ENV.FALLBACK_PLAYER_CAP : 65;
     const devOverride = typeof ENV !== 'undefined' ? (ENV.DEV_OVERRIDE ?? false) : false;
     const registrationClosed = typeof ENV !== 'undefined' ? (ENV.REGISTRATION_CLOSED ?? false) : false;
-    const timezone = typeof ENV !== 'undefined' ? ENV.TIMEZONE : 'America/Los_Angeles';
-
-    // Opening configuration (default: Thursday at 21:00)
-    const openingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_DAY : 4;    // Thursday = 4
-    const openingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_HOUR : 21; // 21:00 (9 PM)
-    const openingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_MINUTE : 0;
-
-    // Closing configuration (default: Friday at 18:00)
-    const closingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_DAY : 5;    // Friday = 5
-    const closingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_HOUR : 18; // 18:00 (6 PM)
-    const closingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_MINUTE : 0;
-
     // API endpoint for fetching roster
     const API_URL = `${apiUrl}/rr/roster`;
 
@@ -137,7 +33,8 @@ const RosterApp = {
       waitlistCount: 0,               // Number of people on waitlist
       eventOpen: true,                // Whether event is accepting registrations
       eventDate: null,                // Event date (ISO format YYYY-MM-DD)
-      eventType: null                 // Event type (e.g., "rr", "tournament", "group_training")
+      eventType: null,                // Event type (e.g., "rr", "tournament", "group_training")
+      schedule: null                  // Registration hours from the API (see readSchedule), once loaded
     });
     const lastUpdated = ref({
       roster: null,                    // Timestamp when roster was last fetched
@@ -149,86 +46,31 @@ const RosterApp = {
     });
     const currentTime = ref(Date.now()); // Current time for countdown updates
     let timeIntervalId = null; // Interval ID for cleanup
+    const updateFailed = ref(false);     // True when the last update failed
+    let currentRequest = null;           // The update that is running (see startRequest)
+    let refreshTimer = null;
 
     // NOTE: Capacity is now included in /rr/roster response
     // No need for separate /rr/capacity calls anymore
 
-    /**
-     * Fetches roster data from the API with caching
-     *
-     * FLOW:
-     * 1. Check cache first - if valid (< 45 seconds), use cached data immediately
-     * 2. Set loading state (shows loading indicator)
-     * 3. If cache expired/missing, fetch from API
-     * 4. Validate response format (new API: { roster: [], capacity: {} }, legacy: array)
-     * 5. Extract roster array from response
-     * 6. Extract capacity from response (new API includes capacity, no separate call needed)
-     * 7. Update cache with fresh roster data
-     * 8. Set players state and capacity state
-     * 9. On error: Try cached data, then show user-friendly error message
-     * 10. Always: Reset loading state
-     *
-     * CACHING: Roster data cached for 45 seconds to reduce API calls on page refresh
-     * API: New API returns { roster: [], capacity: {} } - capacity included, no separate /capacity call needed
-     */
+    // Loads the roster, and keeps it up to date: every minute, when registration
+    // opens or closes, and (see onMounted) when the visitor returns to the tab.
+    // Nothing is saved in the browser, so a reload always shows the latest list.
+    // Replaces an update that is still running: it may be stuck.
     const fetchRoster = async () => {
-      // Skip API call if roster is closed by schedule (unless DEV_OVERRIDE is enabled)
-      // Check shouldShowClosedMessage to determine if roster is closed by schedule
-      if (shouldShowClosedMessage.value) {
+      // REGISTRATION_CLOSED hides the roster whatever the API says
+      if (registrationClosed && !devOverride) {
         loading.value = false;
         players.value = [];
         return;
       }
-
-      // Check cache first
-      const cachedResult = getCachedData(CACHE_KEYS.ROSTER, CACHE_TTL.ROSTER);
-      if (cachedResult && cachedResult.data) {
-        // Use cached data immediately (no loading state for instant display)
-
-        // Restore roster data
-        if (Array.isArray(cachedResult.data.roster)) {
-          players.value = cachedResult.data.roster;
-        } else if (Array.isArray(cachedResult.data)) {
-          // Backward compatibility: handle old cache format (just array)
-          players.value = cachedResult.data;
-        }
-
-        // Restore waitlist data
-        if (Array.isArray(cachedResult.data.waitlist)) {
-          waitlist.value = cachedResult.data.waitlist;
-        }
-
-        // Apply default sort (rating high to low)
-        applySort();
-
-        // Restore capacity data if available
-        if (cachedResult.data.capacity) {
-          capacity.value = cachedResult.data.capacity;
-          lastUpdated.value.capacity = cachedResult.timestamp;
-        }
-
-        lastUpdated.value.roster = cachedResult.timestamp;
-        loading.value = false;  // Reset loading state when using cache
-
-        // Cache is valid, no API call needed
-        return;
-      }
-
-      // No valid cache, fetch from API with loading state
-      await fetchFreshRoster();
-    };
-
-    /**
-     * Fetches fresh roster data from API and updates cache
-     */
-    const fetchFreshRoster = async () => {
-      loading.value = true;  // Show loading indicator
-      error.value = '';      // Clear previous errors
+      currentRequest?.cancel();
+      const request = currentRequest = startRequest();
 
       try {
-        // Fetch roster from API
-        const response = await fetch(API_URL, getFetchOptions());
+        const response = await fetch(API_URL, getFetchOptions({ signal: request.signal }));
         const data = await handleApiResponse(response);
+        if (request !== currentRequest) return;
 
         // New API response structure: { roster: [], waitlist: [], capacity: {} }
         // Handle both new format (object with roster key) and legacy format (direct array) for backward compatibility
@@ -253,28 +95,16 @@ const RosterApp = {
             waitlistCount: Number(data.capacity.waitlist_count || 0),
             eventOpen: !!data.capacity.event_open,
             eventDate: data.capacity.event_date || null,
-            eventType: data.capacity.event_type || null
+            eventType: data.capacity.event_type || null,
+            schedule: readSchedule(data.capacity)
           };
 
           capacity.value = capacityData;
           lastUpdated.value.capacity = now;
 
-          // Cache event metadata separately (long TTL since event date never changes)
-          // This cache is shared with the registration page to avoid unnecessary API calls
-          if (data.capacity.event_date || data.capacity.event_type) {
-            setEventMetadataCache(data.capacity.event_date, data.capacity.event_type);
-          }
         } else {
           // If capacity not included (should not happen with new API), continue without capacity
         }
-
-        // Update cache with fresh data (store roster, waitlist, and capacity)
-        const cacheData = {
-          roster: rosterData,
-          waitlist: waitlistData,
-          capacity: capacityData
-        };
-        setCachedData(CACHE_KEYS.ROSTER, cacheData);
 
         // Set players and waitlist state with fresh data and timestamp
         players.value = rosterData;
@@ -284,45 +114,28 @@ const RosterApp = {
         applySort();
 
         lastUpdated.value.roster = now;
+        error.value = '';
+        updateFailed.value = false;
       } catch (err) {
-        // On error, try to use cached data as fallback (even if expired)
-        const cachedResult = getCachedData(CACHE_KEYS.ROSTER, CACHE_TTL.ROSTER * 2); // Allow stale cache on error
-        if (cachedResult && cachedResult.data) {
-          // Restore roster data from stale cache
-          if (Array.isArray(cachedResult.data.roster)) {
-            players.value = cachedResult.data.roster;
-            lastUpdated.value.roster = cachedResult.timestamp;
-          } else if (Array.isArray(cachedResult.data)) {
-            // Backward compatibility: handle old cache format (just array)
-            players.value = cachedResult.data;
-            lastUpdated.value.roster = cachedResult.timestamp;
-          }
-
-          // Restore waitlist data from stale cache
-          if (Array.isArray(cachedResult.data.waitlist)) {
-            waitlist.value = cachedResult.data.waitlist;
-          }
-
-          // Apply default sort (rating high to low)
-          applySort();
-
-          // Restore capacity data if available
-          if (cachedResult.data.capacity) {
-            capacity.value = cachedResult.data.capacity;
-            lastUpdated.value.capacity = cachedResult.timestamp;
-          }
-
+        if (request !== currentRequest) return;
+        // No event has been created yet
+        if (err.response?.status === 404) {
+          capacity.value.schedule = readSchedule({});
+          error.value = '';
+          updateFailed.value = false;
           return;
         }
+        updateFailed.value = true;
 
-        // No cache available, show error
-        error.value = getErrorMessage(err, 'loading roster');
-        players.value = [];
-        waitlist.value = [];
-        lastUpdated.value.roster = null;
+        // A list already on screen is better than none
+        if (!lastUpdated.value.roster) error.value = getErrorMessage(err, 'loading roster');
       } finally {
-        // Always reset loading state (even on error)
-        loading.value = false;
+        request.done();
+        if (request === currentRequest) {
+          loading.value = false;
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(fetchRoster, updateFailed.value ? ROSTER_RETRY : timeToNextCheck(capacity.value.schedule, ROSTER_REFRESH));
+        }
       }
     };
 
@@ -417,6 +230,12 @@ const RosterApp = {
      * @param {string} key - The column key (e.g., 'first_name', 'bttc_id', 'registered_at')
      * @returns {string} - CSS class name(s) for the column header
      */
+    // Tells screen readers which column the table is sorted by
+    const getAriaSort = (key) => {
+      if (currentSort.key !== key) return 'none';
+      return currentSort.direction === 'asc' ? 'ascending' : 'descending';
+    };
+
     const getSortClass = (key) => {
       // If this column is not currently being sorted, just show it's sortable
       if (currentSort.key !== key) {
@@ -483,6 +302,10 @@ const RosterApp = {
 
     // Fetch roster when component mounts (when page loads)
     onMounted(async () => {
+      // Timers stop while a phone sleeps or the tab is in the background
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') fetchRoster();
+      });
       await fetchRoster();
 
       // Update current time every second for countdown display
@@ -643,7 +466,7 @@ const RosterApp = {
 
     /**
      * Computed: Time until next roster update (in seconds)
-     * Calculates remaining time until cache expires and fresh data will be fetched
+     * Calculates remaining time until the next automatic update
      * Returns null if no roster data has been loaded yet
      */
     const nextUpdateIn = computed(() => {
@@ -652,9 +475,9 @@ const RosterApp = {
       const now = currentTime.value;
       const lastUpdateTime = lastUpdated.value.roster;
       const age = now - lastUpdateTime;
-      const remaining = CACHE_TTL.ROSTER - age;
+      const remaining = ROSTER_REFRESH - age;
 
-      // If cache has expired, return 0 (update should happen soon)
+      // Due now
       if (remaining <= 0) return 0;
 
       return Math.ceil(remaining / 1000); // Return seconds
@@ -668,9 +491,10 @@ const RosterApp = {
     const nextUpdateText = computed(() => {
       const seconds = nextUpdateIn.value;
       if (seconds === null) return '';
+      if (updateFailed.value) return 'Could not update. Trying again...';
 
       if (seconds <= 0) {
-        return 'Refresh page to get latest data';
+        return 'Updating...';
       } else if (seconds < 60) {
         return `Next update in ${seconds} second${seconds !== 1 ? 's' : ''}`;
       } else {
@@ -685,33 +509,9 @@ const RosterApp = {
     });
 
     /**
-     * Computed: Check if today's date is after the event date
-     * Returns true if event date exists and today is after it
-     */
-    const isAfterEventDate = computed(() => {
-      if (!capacity.value.eventDate) return false;
-
-      try {
-        const now = new Date();
-        const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-        const eventDate = new Date(capacity.value.eventDate + 'T00:00:00');
-
-        // Compare dates (ignore time, just compare dates)
-        const today = new Date(pstNow.getFullYear(), pstNow.getMonth(), pstNow.getDate());
-        const event = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate());
-
-        return today > event;
-      } catch (err) {
-        return false;
-      }
-    });
-
-    /**
      * Computed: Determine if we should show the closed message instead of roster
-     * Roster is ONLY open from opening day at opening time through closing day end of day
-     * AND if REGISTRATION_CLOSED = false
-     * DEV_OVERRIDE = true unlocks the roster (bypasses all constraints)
-     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
+     * The roster is shown from when registration opens until the end of the day it closes
+     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > the schedule from the API
      */
     const shouldShowClosedMessage = computed(() => {
       // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
@@ -721,29 +521,12 @@ const RosterApp = {
       // If REGISTRATION_CLOSED is true, show closed message
       if (registrationClosed) return true;
 
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-
-      // Opening day: show roster only at or after opening time
-      if (dayOfWeek === openingDay) {
-        const pastOpeningTime = hours > openingHour || (hours === openingHour && minutes >= openingMinute);
-        return !pastOpeningTime;
-      }
-
-      // Days strictly between opening day and closing day (inclusive): show roster
-      if (openingDay < closingDay) {
-        if (dayOfWeek > openingDay && dayOfWeek <= closingDay) return false;
-      } else {
-        // Handles week wrap-around (e.g., Friday to Wednesday)
-        if (dayOfWeek > openingDay || dayOfWeek <= closingDay) return false;
-      }
-
-      // All other days (before opening or after closing): show closed message
-      return true;
+      // Until the API answers, show the loading or error message instead
+      return !!capacity.value.schedule && !isRosterVisible(capacity.value.schedule);
     });
+
+    // An API without a schedule only reports whether the event is open
+    const isRegistrationOpen = computed(() => capacity.value.schedule?.registrationOpen ?? capacity.value.eventOpen);
 
     /**
      * Computed: Closed message text (same as registration page)
@@ -773,9 +556,11 @@ const RosterApp = {
       eventDayOfWeek,
       nextUpdateText,
       shouldShowClosedMessage,
+      isRegistrationOpen,
       closedMessage,
       sortBy,
       getSortClass,
+      getAriaSort,
       formatDatePST,
       fetchRoster,
       supportPhone,
@@ -786,7 +571,7 @@ const RosterApp = {
     <div class="roster-container container_12">
       <a href="../registration/" class="back-link">← Back to Round Robin Registration</a>
       <h3>Round Robin Registered Players</h3>
-      <p v-if="formattedEventDate && capacity.eventOpen && !shouldShowClosedMessage" class="event-date">For {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
+      <p v-if="formattedEventDate && isRegistrationOpen && !shouldShowClosedMessage" class="event-date">For {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
 
       <!-- Show closed message if event is closed and today is after event date -->
       <div v-if="shouldShowClosedMessage" class="status-banner status-closed">
@@ -802,7 +587,7 @@ const RosterApp = {
           Loading roster...
         </div>
 
-        <div v-else-if="error" class="error-message">
+        <div v-else-if="error" class="error-message" role="alert">
           <p>{{ error }}</p>
           <p>If the problem persists, please contact BTTC support at {{ supportPhone }} ({{ supportMethod }})</p>
         </div>
@@ -814,8 +599,8 @@ const RosterApp = {
         <div v-else class="roster-table-container">
         <p class="player-count">
           <span class="player-count-left">
-            <span v-if="!capacity.eventOpen && capacity.playerCap > 0" class="event-closed-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Registration closed</span>
-            <span v-else-if="!capacity.eventOpen">{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered • Registration closed</span>
+            <span v-if="!isRegistrationOpen && capacity.playerCap > 0" class="event-closed-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Registration closed</span>
+            <span v-else-if="!isRegistrationOpen">{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered • Registration closed</span>
             <span v-else-if="capacity.isAtCapacity" class="capacity-full-text">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • Full</span>
             <span v-else-if="capacity.playerCap > 0">{{ capacity.confirmedCount }}/{{ capacity.playerCap }} • {{ spotsRemaining }} spot{{ spotsRemaining !== 1 ? 's' : '' }} remaining</span>
             <span v-else>{{ playerCount }} player{{ playerCount !== 1 ? 's' : '' }} registered</span>
@@ -831,29 +616,17 @@ const RosterApp = {
         <table class="roster-table">
           <thead>
             <tr>
-              <th
-                :class="getSortClass('registered_at')"
-                @click="sortBy('registered_at')"
-              >
-                Registered At
+              <th :class="getSortClass('registered_at')" :aria-sort="getAriaSort('registered_at')">
+                <button type="button" class="sort-button" @click="sortBy('registered_at')">Registered At</button>
               </th>
-              <th
-                :class="getSortClass('full_name')"
-                @click="sortBy('full_name')"
-              >
-                Full Name
+              <th :class="getSortClass('full_name')" :aria-sort="getAriaSort('full_name')">
+                <button type="button" class="sort-button" @click="sortBy('full_name')">Full Name</button>
               </th>
-              <th
-                :class="getSortClass('rating')"
-                @click="sortBy('rating')"
-              >
-                BTTC Rating
+              <th :class="getSortClass('rating')" :aria-sort="getAriaSort('rating')">
+                <button type="button" class="sort-button" @click="sortBy('rating')">BTTC Rating</button>
               </th>
-              <th
-                :class="getSortClass('status')"
-                @click="sortBy('status')"
-              >
-                Status
+              <th :class="getSortClass('status')" :aria-sort="getAriaSort('status')">
+                <button type="button" class="sort-button" @click="sortBy('status')">Status</button>
               </th>
             </tr>
           </thead>

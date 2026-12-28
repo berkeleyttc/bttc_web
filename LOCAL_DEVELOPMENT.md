@@ -55,7 +55,14 @@ Use this option to test the full production setup including the Netlify function
    ```env
    BTTC_API_URL=http://0.0.0.0:8080
    BTTC_API_KEY=your-secret-api-token
+   ADMIN_USERNAME=your-admin-username
+   ADMIN_PASSWORD=your-admin-password
+   ADMIN_SESSION_SECRET=at-least-32-random-characters
    ```
+
+   The three `ADMIN_` values are required for the admin page. There are no defaults:
+   admin sign-in is refused until all three are set. Generate a secret with
+   `openssl rand -hex 32`. Changing it signs every admin out.
    
    These variables are used by the Netlify function (`netlify/functions/api.js`) to connect to your backend.
 
@@ -109,9 +116,9 @@ This file is loaded by the Vue.js applications and contains:
   - **Local with proxy**: `'/.netlify/functions/api'` (with netlify dev)
   - **Local direct**: `'http://0.0.0.0:8080'` (direct to backend)
 - `SUPPORT_PHONE`, `SUPPORT_METHOD` - Contact information
-- `REGISTRATION_OPENING_DAY`, etc. - Registration schedule
+- `REGISTRATION_OPENING_DAY`, etc. - Usual opening time, shown before the next event exists. The API decides when registration is open
 - `DEFAULT_PLAYER_CAP` - Capacity settings
-- `CACHE_TTL_ROSTER` - Caching configuration
+- `ROSTER_REFRESH_SECONDS` - How often an open roster page updates itself
 
 **Note**: This file is checked into git and deployed to production.
 

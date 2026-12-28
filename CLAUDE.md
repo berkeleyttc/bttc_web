@@ -34,6 +34,15 @@ curl http://localhost:8888/.netlify/functions/api/rr/roster
 ### API proxy pattern
 Frontend → `/.netlify/functions/api` → Netlify function adds auth headers → hidden backend API. This keeps the backend URL and API key out of frontend code.
 
+`netlify/functions/api.js` holds an allowlist of routes. Public routes are open; admin routes need the signed session from `admin-login.js` (a cookie, plus a key that the open admin page keeps in memory, so reloading or leaving it signs the admin out); everything else is refused. When a page needs a new API route, add it to the list there. Admin sign-in needs `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` (32+ characters) and has no defaults.
+
+### Tests
+`node --test tests/*.test.js` (Node 20, no packages to install).
+
+### Releasing
+- Before the first release with the signed admin session, set the three `ADMIN_` values in Netlify. Until then nobody can sign in to the admin page.
+- When a release needs a change in the API too, release both one right after the other, while no event is open (see `DEPLOYMENT.md` in the API repo).
+
 ### Vue.js apps (loaded via CDN)
 Each app is a self-contained directory with its own `index.html`, JS, and CSS:
 - **`registration/`** — Weekly round-robin registration
@@ -45,7 +54,7 @@ Each app is a self-contained directory with its own `index.html`, JS, and CSS:
 **`js/bttc-utils.js`** — Used across Vue apps: `getErrorMessage()`, `getFetchOptions()`, `handleApiResponse()`, `validatePhone()`, `formatPhoneNumber()`, `validateToken()`, `getSupportContact()`.
 
 ### Static content
-- `draw-brackets/` — Tournament bracket pages (generated externally and pasted in)
+- `draw-brackets/` — Round robin bracket pages. The Windows scoring program overwrites this folder every week from templates on the club's computer, so a change made here doesn't last. Change `draw-brackets-templates/`, and copy it to that computer too
 - `results/` — Historical results (900+ subdirectories, not programmatically generated)
 - Navigation is duplicated across HTML files — there is no templating system
 
