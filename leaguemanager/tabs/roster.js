@@ -133,6 +133,16 @@ export const RosterTab = {
     const selectedWaitlistRow = computed(() => (selectedId.value == null ? null
       : waitlistById.value.get(selectedId.value) || null));
 
+    /** Where a member already is tonight, or null. The class tints, the label says it. */
+    function tonight(userId) {
+      if (rosterById.value.has(userId)) return { row: 'lm-onroster-row', label: 'on roster' };
+      const w = waitlistById.value.get(userId);
+      return w ? { row: 'lm-waiting-row', label: 'waitlist #' + w.position } : null;
+    }
+
+    /** The search results, each with its mark. */
+    const results = computed(() => found.value.rows.map((m) => ({ m, mark: tonight(m.user_id) })));
+
     function select(userId) {
       selectedId.value = userId;
       mode.value = 'view';
@@ -426,7 +436,7 @@ export const RosterTab = {
 
     return {
       ui, SORT_MODES, sortedRoster, toggleSortDir,
-      query, found, searchNote, RESULT_CAP,
+      query, results, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
       mode, form, duplicates, pinHint, ratingHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
@@ -448,10 +458,11 @@ export const RosterTab = {
                placeholder="name, ID or phone" autocomplete="off" />
       </div>
       <p class="lm-count">{{ searchNote }}</p>
-      <button v-for="m in found.rows" :key="m.user_id" type="button" class="lm-rail-row"
-              :class="{ 'lm-deleted-row': m.is_active === false }"
+      <button v-for="{ m, mark } in results" :key="m.user_id" type="button" class="lm-rail-row"
+              :class="[mark && mark.row, { 'lm-deleted-row': m.is_active === false }]"
               :aria-current="m.user_id === selectedId" @click="select(m.user_id)">
         <span class="lm-grow">{{ m.last_name }}, {{ m.first_name }}</span>
+        <span v-if="mark" class="lm-mark">{{ mark.label }}</span>
         <span class="lm-num">{{ m.latest_rating ?? '—' }}</span>
       </button>
       <div class="lm-rail-head" style="border-top:2px solid var(--color-divider);border-bottom:0">

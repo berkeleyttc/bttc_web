@@ -64,6 +64,9 @@
 	--lm-status-unpaid-row: oklch(0.93 0.08 95);
 	--lm-status-paid-panel: oklch(0.96 0.04 145);
 	--lm-status-unpaid-panel: oklch(0.96 0.06 95);
+	/* Search results only: already in tonight. Blue and violet, clear of the money hues. */
+	--lm-status-onroster-row: oklch(0.91 0.05 250);
+	--lm-status-waitlist-row: oklch(0.91 0.05 320);
 
 	/* Ticket 23 Q12: desktop-only, transcribed as measured. The design has no media
 	   queries at all and every layout is a fixed-pixel grid inside this width.
@@ -295,8 +298,36 @@
 	color: var(--color-neutral-500);
 }
 
+/* A search result already in tonight. As with the unpaid row, the tint beats `:hover`
+   and selection is the inset bar. */
+#lm-app .lm-rail-row.lm-onroster-row,
+#lm-app .lm-rail-row.lm-onroster-row:hover {
+	background: var(--lm-status-onroster-row);
+}
+
+#lm-app .lm-rail-row.lm-waiting-row,
+#lm-app .lm-rail-row.lm-waiting-row:hover {
+	background: var(--lm-status-waitlist-row);
+}
+
+/* Deleted AND tinted: the lighter grey is unreadable on a tint. */
+#lm-app .lm-rail-row.lm-deleted-row.lm-onroster-row,
+#lm-app .lm-rail-row.lm-deleted-row.lm-waiting-row,
+#lm-app .lm-rail-row.lm-deleted-row.lm-onroster-row .lm-num,
+#lm-app .lm-rail-row.lm-deleted-row.lm-waiting-row .lm-num {
+	color: var(--color-neutral-700);
+}
+
+#lm-app .lm-rail-row .lm-mark {
+	font-size: 11px;
+	white-space: nowrap;
+	color: var(--color-text);
+}
+
 #lm-app .lm-rail-row .lm-grow {
 	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 #lm-app .lm-num {
