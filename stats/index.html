@@ -3,346 +3,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Berkeley Table Tennis - Round Robin Statistics</title>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Lobster|PT+Sans+Narrow:400,700">
+    <title>Player Stats - Berkeley Table Tennis Club</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'PT Sans Narrow', sans-serif;
-            background: #ffffff;
-            color: #444;
-            line-height: 1.4;
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 0 20px;
-        }
-
-        /* Header */
-        header {
-            text-align: center;
-            margin-bottom: 40px;
-            padding: 20px 0;
-        }
-
-        header h1 {
-            font-family: 'Lobster', cursive;
-            font-size: 2.5em;
-            margin-bottom: 10px;
-            color: #607890;
-        }
-
-        header p {
-            font-size: 1.2em;
-            color: #444;
-        }
-
-        /* Stats Summary */
-        .stats-summary {
-            background: #f8f9fa;
-            border: 1px solid #dee2e6;
-            padding: 25px;
-            margin-bottom: 30px;
-        }
-
-        .stats-summary h2 {
-            font-family: 'Lobster', cursive;
-            color: #444;
-            margin-bottom: 20px;
-            font-size: 1.5em;
-            border-bottom: 2px solid #607890;
-            padding-bottom: 10px;
-        }
-
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 20px;
-        }
-
-        .stat-item {
-            text-align: center;
-            padding: 20px;
-            background: #fff;
-            border: 1px solid #dee2e6;
-        }
-
-        .stat-item .value {
-            font-size: 2.5em;
-            font-weight: bold;
-            color: #607890;
-            margin-bottom: 10px;
-        }
-
-        .stat-item .value a {
-            color: #607890;
-            text-decoration: none;
-            transition: color 0.3s;
-        }
-
-        .stat-item .value a:hover {
-            color: #036;
-            text-decoration: underline;
-        }
-
-        .stat-item .label {
-            color: #444;
-            font-size: 1em;
-        }
-
-        /* Search Box */
-        .search-box {
-            background: #f8f9fa;
-            border: 1px solid #dee2e6;
-            padding: 25px;
-            margin-bottom: 30px;
-        }
-
-        .search-box input {
-            width: 100%;
-            padding: 12px 15px;
-            font-size: 1.1em;
-            border: 2px solid #dee2e6;
-            border-radius: 4px;
-            outline: none;
-            transition: border-color 0.3s;
-        }
-
-        .search-box input:focus {
-            border-color: #607890;
-        }
-
-        /* Players List */
-        .players-list-container {
-            background: #fff;
-            border: 1px solid #dee2e6;
-            margin-top: 20px;
-            overflow-x: auto;
-        }
-
-        .players-list {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .players-list thead {
-            background: #f8f9fa;
-            position: sticky;
-            top: 0;
-            z-index: 10;
-        }
-
-        .players-list th {
-            padding: 15px 12px;
-            text-align: left;
-            font-weight: 700;
-            color: #444;
-            border-bottom: 2px solid #607890;
-            font-size: 1em;
-        }
-
-        .players-list tbody tr {
-            border-bottom: 1px solid #dee2e6;
-            transition: background-color 0.2s;
-        }
-
-        .players-list tbody tr:hover {
-            background-color: #f8f9fa;
-        }
-
-        .players-list td {
-            padding: 12px;
-            color: #444;
-            vertical-align: middle;
-        }
-
-        .players-list .rank-cell {
-            font-weight: 700;
-            color: #607890;
-            text-align: center;
-            width: 60px;
-        }
-
-        .players-list .name-cell {
-            font-weight: 600;
-        }
-
-        .players-list .name-cell a {
-            color: #607890;
-            text-decoration: none;
-        }
-
-        .players-list .name-cell a:hover {
-            color: #036;
-            text-decoration: underline;
-        }
-
-        .players-list .rating-cell {
-            font-weight: 600;
-            color: #28a745;
-            text-align: right;
-            width: 100px;
-        }
-
-        .players-list .date-cell {
-            color: #666;
-            text-align: right;
-            width: 150px;
-        }
-
-        .section-header {
-            background: #f0f4f8;
-            padding: 15px 12px;
-            font-weight: 700;
-            color: #405060;
-            font-size: 1.1em;
-            border-bottom: 2px solid #607890;
-        }
-
-        /* Loading and Error */
-        .loading {
-            text-align: center;
-            color: #444;
-            font-size: 1.2em;
-            padding: 40px;
-        }
-
-        .error {
-            background: #dc3545;
-            color: white;
-            padding: 15px;
-            border-radius: 4px;
-            margin: 20px 0;
-        }
-
-        /* Chart Container */
-        .chart-container {
-            background: #f8f9fa;
-            border: 1px solid #dee2e6;
-            padding: 25px;
-            margin-bottom: 30px;
-        }
-
-        .chart-container h2 {
-            font-family: 'Lobster', cursive;
-            color: #444;
-            margin-bottom: 20px;
-            font-size: 1.5em;
-            border-bottom: 2px solid #607890;
-            padding-bottom: 10px;
-        }
-
-        .chart-wrapper {
-            position: relative;
-            height: 400px;
-            margin-top: 20px;
-        }
-
-        /* Navigation */
-        nav {
-            background: #f8f9fa;
-            border-bottom: 2px solid #dee2e6;
-            padding: 15px 0;
-            margin-bottom: 30px;
-        }
-
-        nav .container {
-            display: flex;
-            justify-content: center;
-            gap: 30px;
-            flex-wrap: wrap;
-        }
-
-        nav a {
-            color: #444;
-            text-decoration: none;
-            font-weight: 700;
-            font-size: 1.1em;
-            padding: 8px 15px;
-            border-radius: 4px;
-            transition: all 0.3s;
-        }
-
-        nav a:hover {
-            background: #e9ecef;
-            color: #607890;
-        }
-
-        nav a.active {
-            color: #607890;
-            border-bottom: 2px solid #607890;
-        }
-
-        /* Responsive */
-        @media (max-width: 768px) {
-            header h1 {
-                font-size: 2em;
-            }
-
-            nav .container {
-                gap: 15px;
-            }
-
-            nav a {
-                font-size: 0.95em;
-                padding: 6px 12px;
-            }
-
-            .players-list th,
-            .players-list td {
-                padding: 8px 6px;
-                font-size: 0.9em;
-            }
-
-            .players-list .rank-cell {
-                width: 50px;
-            }
-
-            .players-list .rating-cell {
-                width: 80px;
-            }
-
-            .players-list .date-cell {
-                width: 120px;
-            }
-        }
-
-        .stats-credit {
-            text-align: center;
-            color: #666;
-            font-size: 0.95em;
-            padding: 30px 20px;
-        }
-
-        .stats-credit a {
-            color: #607890;
-        }
-    </style>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=PT+Sans+Narrow:400,700">
+    <link rel="stylesheet" href="/css/style.css?v=1">
+    <link rel="stylesheet" href="/stats/stats.css">
 </head>
 <body>
-    <nav>
-        <div class="container">
-            <a href="/">Club Home</a>
-            <a href="/stats/" class="active">Players</a>
+    <div id="container">
+        <div id="header">
+            <div class="container_12 clearfix">
+                <div id="logo" class="grid_6">
+                    <a href="/"><img src="/images/logo.gif" height="60" alt="BTTC Logo"></a>
+                </div>
+            </div>
+            <div>
+                <ul id="nav" class="container_12">
+                    <li><a href="/registration/">Register</a></li>
+                    <li><a href="/draw-brackets/">Brackets</a></li>
+                    <li><a href="/results.html">Results</a></li>
+                    <li><a href="/coaching.html">Coaching</a></li>
+                    <li><a href="/about.html">About</a></li>
+                </ul>
+            </div>
         </div>
-    </nav>
-
-    <div class="container">
-        <header>
-            <h1>Welcome to the Berkeley Table Tennis Club</h1>
-            <p>Round Robin Statistics</p>
-        </header>
+        <div id="main" class="container_12 clearfix stats">
+        <a href="/results.html" class="back-link">← Back to Results</a>
+        <h1>Player Stats</h1>
+        <p>Rankings, ratings and match history from the club's Friday round robins.</p>
 
         <div class="stats-summary" id="statsSummary" style="display: none;">
-            <h2>Database Statistics</h2>
             <div class="stats-grid" id="statsGrid"></div>
         </div>
 
@@ -360,11 +50,19 @@
         <div id="loading" class="loading">Loading players...</div>
         <div id="error" class="error" style="display: none;"></div>
         <div id="playersListContainer" class="players-list-container" style="display: none;"></div>
+        </div>
     </div>
 
-    <footer class="stats-credit">
-        Player stats by <a href="https://github.com/vivekraja07/berkeleyPingPong">Vivekanand Rajasekar</a>, used under the MIT licence
-    </footer>
+    <div id="footer">
+        <ul>
+            <li><a href="/about.html">About</a></li>
+            <li><a href="/club_policy.html">Club Policy</a></li>
+            <li><a href="/rating_system.html">Rating System</a></li>
+        </ul>
+        <p class="stats-credit">
+            Player stats by <a href="https://github.com/vivekraja07/berkeleyPingPong">Vivekanand Rajasekar</a>, used under the MIT licence
+        </p>
+    </div>
 
     <script src="/stats/stats.js"></script>
     <script>
@@ -417,8 +115,8 @@
                     datasets: [{
                         label: 'Number of Players',
                         data: data.buckets || [],
-                        backgroundColor: '#607890',
-                        borderColor: '#405060',
+                        backgroundColor: '#8f4723',
+                        borderColor: '#6a2a13',
                         borderWidth: 2
                     }]
                 },
@@ -456,7 +154,7 @@
                                 precision: 0
                             },
                             grid: {
-                                color: '#dee2e6'
+                                color: '#ddd'
                             }
                         },
                         x: {

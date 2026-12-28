@@ -1,4 +1,4 @@
-// Shared by the four stats pages.
+// Shared by the three stats pages.
 // The proxy adds the API key on the server; no credential belongs in this folder.
 const STATS_API = '/.netlify/functions/api/stats';
 

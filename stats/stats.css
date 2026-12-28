@@ -1,0 +1,142 @@
+/* Player stats pages. Loaded after /css/style.css, which provides the header,
+   menu, headings, page width and footer. Club colours: #6a2a13 and #8f4723. */
+
+.stats, .stats * { box-sizing: border-box; }
+.stats a { color: #8f4723; text-decoration: none; }
+.stats a:hover { color: #6a2a13; text-decoration: underline; }
+.stats .back-link { display: inline-block; margin-bottom: 10px; }
+
+/* Sections */
+.stats .chart-container,
+.stats .matches-table { border-bottom: 1px solid #ccc; padding-bottom: 20px; margin-bottom: 20px; }
+.stats .matches-table,
+.stats .table-container,
+.stats .players-list-container,
+.stats .tournament-calendar { overflow-x: auto; }
+.stats .chart-wrapper { position: relative; height: 360px; }
+.stats .chart-container p { max-width: none; }
+
+/* Tables */
+.stats th,
+.stats td { padding: 8px; text-align: left; vertical-align: middle; border-bottom: 1px solid #ddd; }
+.stats th { background: #f1f1f1; }
+.stats .matches-table td:first-child { white-space: nowrap; }
+.stats tbody tr:hover { background: #faf6f3; }
+
+/* Number boxes */
+.stats .stats-grid,
+.stats .stats-row { display: grid; gap: 10px; margin-bottom: 10px; }
+.stats .stats-grid { grid-template-columns: repeat(2, 1fr); }
+.stats .stats-row { grid-template-columns: repeat(4, 1fr); }
+.stats .stats-row.row-3 { grid-template-columns: repeat(2, 1fr); }
+.stats .stat-item,
+.stats .stat-card { background: #f1f1f1; border-radius: 5px; padding: 12px; text-align: center; }
+.stats .value { font-family: "PT Sans Narrow", sans-serif; font-size: 200%; font-weight: bold; line-height: 1.2; color: #8f4723; }
+.stats .value.small { font-size: 120%; }
+.stats .value.extra-small { font-size: 150%; }
+.stats .sub-info { font-size: 90%; margin-top: 3px; }
+.stats .stat-card.current-rating,
+.stats .stat-card.highest-rating { background: #8f4723; color: #fff; }
+.stats .stat-card.current-rating .value,
+.stats .stat-card.highest-rating .value { color: #fff; }
+
+/* Results */
+.stats .win, .stats .wins .value, .stats .h2h-stat-win .value { color: #1e7e34; }
+.stats .loss, .stats .losses .value, .stats .h2h-stat-loss .value { color: #c82333; }
+.stats .win, .stats .loss { font-weight: bold; }
+
+/* Rankings */
+.stats .search-box { margin: 20px 0; }
+.stats .search-box input { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 5px; }
+.stats .players-list .rank-cell { width: 60px; text-align: center; }
+.stats .players-list .name-cell,
+.stats .players-list td.rating-cell { font-weight: bold; }
+.stats .players-list .rating-cell { width: 90px; text-align: right; }
+.stats .players-list .date-cell { width: 130px; text-align: right; }
+
+/* Messages */
+.stats .loading,
+.stats .no-data { text-align: center; padding: 30px; }
+.stats .error { background: rgb(255, 200, 200); border-radius: 10px; padding: 15px; margin: 15px 0; text-align: center; }
+
+/* Buttons and paging */
+.stats .timeline-selector { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; }
+.stats .timeline-btn,
+.stats .pagination-btn,
+.stats .page-number { background: #f1f1f1; color: #8f4723; border: 0; border-radius: 5px; padding: 6px 12px; font: bold 14px helvetica, arial, sans-serif; cursor: pointer; }
+.stats .timeline-btn:hover,
+.stats .pagination-btn:hover:not(:disabled),
+.stats .page-number:hover { background: #ead9cf; }
+.stats .timeline-btn.active,
+.stats .page-number.active { background: #8f4723; color: #fff; }
+.stats .pagination-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.stats .pagination { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 15px; }
+.stats .pagination-controls,
+.stats .page-numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+
+/* Searchable lists */
+.stats .tournament-selector,
+.stats .head-to-head-selector { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 15px; }
+.stats .searchable-dropdown { position: relative; min-width: 250px; }
+.stats .searchable-dropdown-input { width: 100%; padding: 8px 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 5px; background: #fff; }
+.stats .searchable-dropdown-list { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 1000; max-height: 300px; overflow-y: auto; background: #fff; border: 1px solid #ccc; border-radius: 0 0 5px 5px; box-shadow: 0 1px 5px #aaa; }
+.stats .searchable-dropdown-list.show { display: block; }
+.stats .searchable-dropdown-item { padding: 8px 10px; cursor: pointer; }
+.stats .searchable-dropdown-item:hover { background: #f1f1f1; }
+.stats .searchable-dropdown-item.selected { background: #8f4723; color: #fff; }
+.stats .searchable-dropdown-item.no-results { cursor: default; font-style: italic; }
+
+/* Head-to-head */
+.stats .head-to-head-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 15px; }
+.stats .h2h-stat { background: #f1f1f1; border-radius: 5px; padding: 12px; text-align: center; }
+
+/* Section menu on the player page, shown after scrolling */
+.stats .section-nav { display: none; position: sticky; top: 0; z-index: 100; background: #fff; border-bottom: 1px solid #ccc; padding: 8px 0; margin-bottom: 15px; }
+.stats .section-nav.show { display: block; }
+.stats .section-nav-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 0; }
+.stats .section-nav-link { display: block; padding: 4px 10px; border-radius: 5px; font-family: "PT Sans Narrow", sans-serif; font-size: 115%; }
+.stats .section-nav-link.active { background: #8f4723; color: #fff; }
+.stats .section-anchor { scroll-margin-top: 80px; }
+
+.back-to-top { display: none; position: fixed; right: 20px; bottom: 20px; z-index: 99; width: 44px; height: 44px; border: 0; border-radius: 5px; background: #8f4723; color: #fff; font-size: 20px; cursor: pointer; }
+.back-to-top.show { display: block; }
+.back-to-top:hover { background: #6a2a13; }
+
+/* Attendance calendar */
+.stats .calendar-year { margin-bottom: 25px; }
+.stats .calendar-year h3 { font-family: "PT Sans Narrow", sans-serif; font-size: 140%; margin-bottom: 8px; }
+.stats .calendar-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+.stats .calendar-month-header { font-weight: bold; text-align: center; border: 1px solid #ccc; padding: 2px; margin-bottom: 4px; }
+.stats .calendar-date { display: block; margin-bottom: 4px; padding: 3px 0; border-radius: 5px; text-align: center; background: #f1f1f1; }
+.stats .calendar-date.not-attended { color: #666; }
+.stats .calendar-date.attended { background: #8f4723; color: #fff; }
+.stats .calendar-date:hover { background: #ead9cf; color: #444; text-decoration: none; }
+
+/* One round robin night */
+.stats .tournament-info { display: flex; flex-wrap: wrap; gap: 10px 25px; margin-bottom: 10px; }
+.stats .info-item { display: flex; flex-direction: column; }
+.stats .info-label { font-size: 90%; color: #666; }
+.stats .info-value { font-weight: bold; }
+.stats .group-card { margin-bottom: 25px; }
+.stats .group-header { font-family: "PT Sans Narrow", sans-serif; font-size: 170%; font-weight: bold; margin-bottom: 8px; }
+.stats .tournament-table th,
+.stats .tournament-table td { padding: 5px; text-align: center; border: 1px solid #ddd; }
+.stats .tournament-table .name-col,
+.stats .tournament-table .name-cell { text-align: left; min-width: 120px; font-weight: bold; }
+.stats .tournament-table .game-score { font-weight: bold; }
+
+#footer .stats-credit { max-width: none; text-align: center; color: #666; }
+
+@media (max-width: 600px) {
+    .stats .stats-row { grid-template-columns: repeat(2, 1fr); }
+    .stats .chart-wrapper { height: 280px; }
+    .stats th,
+    .stats td { padding: 6px 4px; }
+    .stats .players-list .rank-cell { width: 45px; }
+    .stats .players-list .rating-cell { width: 60px; }
+    .stats .players-list .date-cell { width: 95px; }
+    .stats .calendar-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    /* Both names are already shown above the head-to-head table */
+    #headToHeadTable tr > :nth-child(2),
+    #headToHeadTable tr > :nth-child(6) { display: none; }
+}
