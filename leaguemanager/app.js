@@ -27,7 +27,9 @@
  */
 const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
 
-import { isAuthExpired, LEASE_LOST, remedyFor, ApiError, outcomeUnknown } from './api.js';
+import {
+  isAuthExpired, LEASE_LOST, leaseLostText, remedyFor, ApiError, outcomeUnknown,
+} from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
   readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, clearDraw, draftsToRestore,
@@ -649,17 +651,16 @@ const Shell = {
       // rather than as the tab behind this one.
       if (holderIsMe.value) {
         return lock.lost
-          ? 'You took the session over in another tab. This tab is read-only and anything'
-            + ' unsaved here is still here.'
+          ? leaseLostText(true, hasDraft())
           : 'You are running tonight’s session in another tab.';
       }
 
       // `lost` now means what it says (`store.js`): this tab HELD the lease and was
-      // evicted. That is the one case with work to reassure anybody about, and it is
-      // the case `CLIENT_CODES.LEASE_LOST` was written for -- a string that has been
+      // evicted. That is the one case that may have work to reassure anybody about, and
+      // it is the case `CLIENT_CODES.LEASE_LOST` was written for -- a string that has been
       // unreachable since it was added, because nothing in the template referenced it
       // and `remedyFor`/`LEASE_LOST` were returned from `setup()` into a void.
-      if (lock.lost) return remedyFor(LEASE_LOST);
+      if (lock.lost) return leaseLostText(false, hasDraft());
       return holderName.value + ' is running tonight’s session.';
     });
 

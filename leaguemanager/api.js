@@ -182,6 +182,8 @@ export const WIRE_CODES = Object.freeze({
     'The database was busy and nothing was saved. Try again — SQLite has already waited out its five-second timeout, so this is not a retry loop.' },
 });
 
+const TAKEN_OVER = 'Another operator took over tonight’s session. This tab is read-only';
+
 /**
  * `LEASE_LOST` is **not a server code**, and it must never be added to the registry.
  *
@@ -197,7 +199,7 @@ export const WIRE_CODES = Object.freeze({
  */
 export const CLIENT_CODES = Object.freeze({
   LEASE_LOST: { status: null, remedy:
-    'Another operator took over tonight’s session. This tab is read-only and your unsaved work is still here — take the lease back to commit it.' },
+    TAKEN_OVER + ' and your unsaved work is still here — take the lease back to commit it.' },
 });
 
 /** Every code the operator console can show, wire and synthesised alike. */
@@ -211,6 +213,15 @@ const isWireCode = (code) => Object.hasOwn(WIRE_CODES, code);
 
 /** The client-synthesised code, named once so no tab spells the string itself. */
 export const LEASE_LOST = 'LEASE_LOST';
+
+/** What a tab that lost the lease says. Work is mentioned only when there is some. */
+export function leaseLostText(sameOperator, unsaved) {
+  if (sameOperator) {
+    return 'You took the session over in another tab. This tab is read-only'
+      + (unsaved ? ' and anything unsaved here is still here.' : '.');
+  }
+  return unsaved ? remedyFor(LEASE_LOST) : TAKEN_OVER + '.';
+}
 
 /**
  * The proxy's own code, for a request it could not complete with the API. It is not in

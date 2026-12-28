@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
-  ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, errorOf,
+  ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, leaseLostText, errorOf,
   rereadAfterSave, PROXY_ERROR, outcomeUnknown, READ_TIMEOUT_MS,
 } from '../api.js';
 
@@ -165,6 +165,16 @@ describe('the thirty-two-code mirror of helpers/errors.py', () => {
     assert.ok(CLIENT_CODES[LEASE_LOST]);
     assert.ok(remedyFor(LEASE_LOST));
     assert.equal(CLIENT_CODES[LEASE_LOST].status, null, 'a synthesised code has no HTTP status');
+  });
+
+  it('mentions unsaved work after a lost lease only when there is some', () => {
+    assert.equal(leaseLostText(false, true), remedyFor(LEASE_LOST));
+    assert.equal(leaseLostText(false, false),
+      'Another operator took over tonight’s session. This tab is read-only.');
+    assert.equal(leaseLostText(true, true),
+      'You took the session over in another tab. This tab is read-only and anything unsaved here is still here.');
+    assert.equal(leaseLostText(true, false),
+      'You took the session over in another tab. This tab is read-only.');
   });
 
   it('does not register the six codes as raised by anything this app calls', () => {
