@@ -30,6 +30,7 @@ import { unsentGroups, shadowFromSession, seatsOf, reseedDrafts, droppedNotice, 
 import { sameTab } from './lock-cadence.js';
 import { afterRosterRead, afterRowWrite, observeRoster, rosterDrift } from './roster-drift.js';
 import { drawOutOfDate, rosterChangedInPlay, playStarted } from './draw-seats.js';
+import { copyRatings } from './member-form.js';
 
 /**
  * Server truth: the whole evening, from `GET /rr/session`.
@@ -94,6 +95,7 @@ export function applySession(payload, restored = null) {
   for (const g of [...reseated, ...Object.keys(clashed)]) scoring.waiting.delete(Number(g));
   ui.scoreNotices.push(...[droppedNotice(dropped), clashedNotice(clashed)].filter(Boolean));
   rosterIsCurrent();
+  copyRatings(members.all, session.roster);
   session.loaded = true;
 }
 

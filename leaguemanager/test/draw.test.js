@@ -514,11 +514,11 @@ describe('why a ticked player was not promoted', () => {
     assert.deepEqual(whys(notes), ['not promoted: already in the top group', '', '', '']);
   });
 
-  it('says only three can move from one group', () => {
+  it('says only the first three ticked in a group are considered', () => {
     const players = group([2000, 1990, 1980, 1970, 1960, 1950, 1940, 1930], [5, 6, 7, 8]);
     const { notes } = promoteAllGroups([[1, 2, 3, 4], [5, 6, 7, 8]], players, 150);
     assert.deepEqual(whys(notes).slice(4),
-      ['', '', '', 'not promoted: only three can move from one group']);
+      ['', '', '', 'not promoted: only the first three ticked in a group are considered']);
   });
 
   it('gives a plain answer when there is nobody above to eject', () => {

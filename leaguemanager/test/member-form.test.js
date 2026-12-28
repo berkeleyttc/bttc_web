@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 
 import {
   UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
-  shownRating,
+  shownRating, copyRatings,
 } from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
@@ -193,6 +193,12 @@ describe('the rating a member is shown with', () => {
       { rating: 1740, fromSignUp: false });
   });
 
+  it('counts a latest rating of 0 as empty', () => {
+    assert.deepEqual(shownRating({ ...signUp, latest_rating: 0 }),
+      { rating: 1480, fromSignUp: true });
+    assert.deepEqual(shownRating({ latest_rating: 0 }), { rating: null, fromSignUp: false });
+  });
+
   it('is nothing when there is neither', () => {
     for (const member of [{ latest_rating: null, initial_rating: null }, {}, null]) {
       assert.deepEqual(shownRating(member), { rating: null, fromSignUp: false });
@@ -212,5 +218,25 @@ describe('the rating a member is shown with', () => {
   it('loses the mark once a rating is saved', () => {
     const { cached } = memberUpdate({ ...editFormFor(signUp), latest_rating: '1600' });
     assert.deepEqual(shownRating({ ...signUp, ...cached }), { rating: 1600, fromSignUp: false });
+  });
+});
+
+describe('the member list takes the ratings a session read knows', () => {
+  it('copies latest_rating and nothing else, and never a null', () => {
+    const cached = [
+      { user_id: 1, latest_rating: null, initial_rating: 1480, first_name: 'Ada' },
+      { user_id: 2, latest_rating: 1500, first_name: 'Ida' },
+      { user_id: 3, latest_rating: 1600, first_name: 'Una' },
+    ];
+    copyRatings(cached, [
+      { user_id: 1, latest_rating: 1520, first_name: 'Other' },
+      { user_id: 2, latest_rating: null },
+      { user_id: 4, latest_rating: 1900 },
+    ]);
+    assert.deepEqual(cached, [
+      { user_id: 1, latest_rating: 1520, initial_rating: 1480, first_name: 'Ada' },
+      { user_id: 2, latest_rating: 1500, first_name: 'Ida' },
+      { user_id: 3, latest_rating: 1600, first_name: 'Una' },
+    ]);
   });
 });

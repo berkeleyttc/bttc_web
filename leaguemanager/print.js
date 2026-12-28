@@ -9,7 +9,8 @@
  *
  * **Zero declared divergences across the whole printed surface** (ticket 18). First-up
  * bolding was offered for the sheet and declined precisely to keep it at one artifact
- * and no divergence, so nothing here may add a mark the paper does not carry.
+ * and no divergence, so nothing here may add a mark the paper does not carry. One exception
+ * since: the desk message goes only to who owes money or has no rating (see `owesAtDesk`).
  *
  * A native ES module with no dependency on ENV, bttc-utils.js, window or fetch, so
  * `node --test` and the browser run the same bytes. It imports the constants rather

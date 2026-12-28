@@ -27,6 +27,8 @@
  * The active tab is in the URL hash (ticket 23 Q2), deliberately not a fifth key.
  */
 
+import { NUM_TABLES, REJECT_PROMOTION_MAX_GAP } from './draw.js';
+
 /**
  * The complete inventory. Nothing else may be read or written on this origin.
  *
@@ -163,6 +165,20 @@ export function writeDraw(storage, eventId, draw) {
  */
 export function drawDraftIsLive(draw, committed) {
   return !!(draw && draw.groups && draw.groups.length && (!committed || draw.redrawing));
+}
+
+/**
+ * Does a live draft hold anything the operator did? For the lease banner only: the handover
+ * goes by `drawDraftIsLive`. A re-draw counts as it stands, and so does anything unclear.
+ * `settings` is the server's, and what it does not hold is the Draw List's default.
+ */
+export function drawDraftHasWork(draw, committed, settings) {
+  if (!drawDraftIsLive(draw, committed)) return false;
+  if (committed) return true;
+  const tables = (settings && settings.table_count) || NUM_TABLES;
+  const gap = settings?.promotion_gap ?? REJECT_PROMOTION_MAX_GAP;
+  return !!(draw.moves?.length || draw.customSpec || draw.solutionIndex)
+    || draw.tableCount !== tables || draw.promotionGap !== gap;
 }
 
 /** Cleared on `POST /rr/draw` 200, and only then. */

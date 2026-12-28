@@ -597,7 +597,7 @@ export const RosterTab = {
             Edit details
           </button>
           <template v-if="!selectedRosterRow && !selectedWaitlistRow">
-            <select class="input" v-model="addMethod" :disabled="isReadOnly">
+            <select class="input" v-model="addMethod" :disabled="isReadOnly || busy">
               <option v-for="c in ADD_CHOICES" :key="c.value" :value="c.value">{{ c.label }}</option>
             </select>
             <button class="btn btn-primary" type="button" :disabled="isReadOnly || busy"
@@ -627,7 +627,7 @@ export const RosterTab = {
           <div class="field"><label>Rating</label>
             <input class="input" v-model="form.latest_rating" inputmode="numeric" />
             <p v-if="ratingHint" class="text-muted">{{ ratingHint }}</p>
-            <p v-if="signUpRating" class="text-muted">Gave {{ signUpRating }} when signing up.
+            <p v-if="signUpRating" class="text-muted">Rated {{ signUpRating }} at sign-up.
               Leave blank to keep that; a rating typed here replaces it.</p>
             <p v-if="unchanged.rating" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         </div>

@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import {
   KEYS, DRAFT_VERSION, draftKey, drawKey,
   readDraft, writeDraft,
-  readDraw, writeDraw, clearDraw, drawDraftIsLive, draftsToRestore,
+  readDraw, writeDraw, clearDraw, drawDraftIsLive, drawDraftHasWork, draftsToRestore,
   sessionId, readAuth, writeAuth, clearAuth, operatorFromToken,
 } from '../persist.js';
 
@@ -322,5 +322,41 @@ describe('who the operator is, on a WARM boot — the reload that armed the take
     // Per ADR 0005 the lease is attribution, not access control.
     const claims = operatorFromToken(mint({ user_id: 7, role: 'director', exp: 1 }, 'x'));
     assert.equal(claims.user_id, 7, 'an expired, unsigned token still names its user');
+  });
+});
+
+describe('which draw drafts the lease banner calls unsaved work', () => {
+  const untouched = {
+    groups: [[1, 2, 3]], moves: [], solutionIndex: 0, customSpec: null,
+    tableCount: 20, promotionGap: 150, redrawing: false,
+  };
+  const has = (change, { committed = false, settings = null } = {}) =>
+    drawDraftHasWork({ ...untouched, ...change }, committed, settings);
+
+  it('is not the draft the Draw List writes by being opened', () => {
+    assert.equal(has({}), false);
+    assert.equal(has({}, { settings: { table_count: null, promotion_gap: null } }), false);
+    assert.equal(has({ tableCount: 18, promotionGap: 0 },
+      { settings: { table_count: 18, promotion_gap: 0 } }), false);
+  });
+
+  it('is anything the operator did to it', () => {
+    for (const change of [
+      { moves: [{ userId: 1, to: 2 }] },
+      { solutionIndex: 1 },
+      { customSpec: '6², 6²' },
+      { tableCount: 18 },
+      { tableCount: '' },
+      { promotionGap: 100 },
+    ]) {
+      assert.equal(has(change), true, JSON.stringify(change));
+    }
+    assert.equal(has({}, { settings: { table_count: 18, promotion_gap: 150 } }), true);
+  });
+
+  it('is any re-draw, and never a plain draft once a draw is committed', () => {
+    assert.equal(has({ redrawing: true }, { committed: true }), true);
+    assert.equal(has({ moves: [{ userId: 1, to: 2 }] }, { committed: true }), false);
+    assert.equal(drawDraftHasWork(null, false, null), false);
   });
 });

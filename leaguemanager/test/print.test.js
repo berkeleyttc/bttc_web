@@ -114,8 +114,7 @@ describe('the play-order column — docs/10 2.4', () => {
     assert.equal(first.rhs, '(7)Given G S');
   });
 
-  it('carries no bolding — ticket 18 Q8 declined it to keep the surface at zero '
-     + 'declared divergences', () => {
+  it('carries no bolding — ticket 18 Q8 declined it as a divergence from the paper', () => {
     for (const line of playOrderLines(JUL31_G6)) {
       assert.deepEqual(Object.keys(line).sort(), ['lhs', 'rhs', 'vs']);
     }

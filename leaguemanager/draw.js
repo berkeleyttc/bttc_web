@@ -537,7 +537,7 @@ function findPlayersToPromote(ids, byId, max = MAX_PROMOTION_CANDIDATES) {
     if (!byId[id].toBePromoted) continue;
     counted += 1;
     if (counted <= max) out.push(id);        // a fourth is counted and left in place
-    else byId[id].note = 'not promoted: only three can move from one group';
+    else byId[id].note = 'not promoted: only the first three ticked in a group are considered';
   }
   for (const id of out) ids.splice(ids.indexOf(id), 1);
   return out;

@@ -32,7 +32,7 @@ import {
 } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
-  readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, clearDraw, draftsToRestore,
+  readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, drawDraftHasWork, clearDraw, draftsToRestore,
   operatorFromToken,
 } from './persist.js';
 import {
@@ -408,6 +408,12 @@ const Shell = {
         || unsentGroups(drafts.scores, drafts.savedScores).length > 0;
     }
 
+    /** For the lease banner: a draft the Draw List wrote just by being opened is not work. */
+    function hasUnsavedWork() {
+      return drawDraftHasWork(drafts.draw, session.drawCommitted, session.settings)
+        || unsentGroups(drafts.scores, drafts.savedScores).length > 0;
+    }
+
     function deadlinePassed(grantAfter) {
       const at = grantAfter ? Date.parse(grantAfter) : NaN;
       return Number.isFinite(at) && Date.now() >= at;
@@ -651,7 +657,7 @@ const Shell = {
       // rather than as the tab behind this one.
       if (holderIsMe.value) {
         return lock.lost
-          ? leaseLostText(true, hasDraft())
+          ? leaseLostText(true, hasUnsavedWork())
           : 'You are running tonight’s session in another tab.';
       }
 
@@ -660,7 +666,7 @@ const Shell = {
       // it is the case `CLIENT_CODES.LEASE_LOST` was written for -- a string that has been
       // unreachable since it was added, because nothing in the template referenced it
       // and `remedyFor`/`LEASE_LOST` were returned from `setup()` into a void.
-      if (lock.lost) return leaseLostText(false, hasDraft());
+      if (lock.lost) return leaseLostText(false, hasUnsavedWork());
       return holderName.value + ' is running tonight’s session.';
     });
 

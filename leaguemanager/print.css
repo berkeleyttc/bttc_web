@@ -274,7 +274,8 @@
 
 /* No first-up bolding here. It was offered for the sheet and DECLINED (ticket 18 Q8),
    precisely to keep the printed surface at zero declared divergences --
-   `PrintMatchPlayOrder3()` draws every pairing in the same weight. The published bracket
+   `PrintMatchPlayOrder3()` draws every pairing in the same weight. (One divergence has been
+   declared since, the desk message: `print.js` `owesAtDesk`.) The published bracket
    page does bold; print and web stay deliberately different. */
 #lm-app .lm-sheet-match {
 	position: relative;
