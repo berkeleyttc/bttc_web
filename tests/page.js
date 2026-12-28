@@ -22,6 +22,7 @@ const createStorage = () => {
  * @param {object} options
  * @param {function} options.fetch  (url, options) => { status, body } or throws
  * @param {function} options.now    Current time in ms, as the visitor's clock reports it
+ * @param {object} options.env      Settings that differ from env.js, or null when env.js did not load
  */
 const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }), now = Date.now, env = {} } = {}) => {
   const requests = [];
@@ -72,12 +73,13 @@ const loadPage = (scripts, { fetch: respond = () => ({ status: 200, body: {} }),
     }
   });
   context.window = context;
-  for (const file of scripts) {
+  for (const file of scripts.filter((name) => env || name !== 'env.js')) {
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
     vm.runInContext(source, context, { filename: file });
+    // Before the page's own scripts, which read some settings as they load. The club's
+    // own on/off switch must not decide whether the tests pass
+    if (file === 'env.js') Object.assign(vm.runInContext('ENV', context), { REGISTRATION_CLOSED: false }, env);
   }
-  // The club's own on/off switch must not decide whether the tests pass
-  Object.assign(vm.runInContext('ENV', context), { REGISTRATION_CLOSED: false }, env);
 
   return {
     requests,

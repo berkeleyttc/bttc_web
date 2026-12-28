@@ -169,3 +169,37 @@ test('the session cookie is hidden from scripts and never returned in the body',
   const cookieKey = response.headers['Set-Cookie'].split(/[=;]/)[1];
   assert.ok(cookieKey.length > 40 && !response.body.includes(cookieKey));
 });
+
+test('a sign-in request that is damaged or incomplete is refused at once', async () => {
+  const handler = loadFunction('admin-login', env);
+  const send = (body) => handler({ ...request('POST', LOGIN), body });
+  for (const [body, message] of [
+    ['{"username":', 'Invalid request.'], [null, 'Username and password are required.'], ['null', 'Username and password are required.'],
+    ['{"username":"test-admin"}', 'Username and password are required.'], ['{"password":"test-password"}', 'Username and password are required.']
+  ]) {
+    const response = await send(body);
+    assert.equal(response.statusCode, 400, body);
+    assert.deepEqual(JSON.parse(response.body), { success: false, message });
+    assert.equal(response.headers['Set-Cookie'], undefined);
+  }
+  const response = await handler(request('GET', LOGIN));
+  assert.equal(response.statusCode, 405);
+  assert.equal(response.headers['Set-Cookie'], undefined);
+});
+
+test('a key that is signed but holds no session is refused', async () => {
+  const { createHmac } = require('node:crypto');
+  const session = await signIn();
+  const payload = Buffer.from('not a session').toString('base64url');
+  const key = `${payload}.${createHmac('sha256', ADMIN_ENV.ADMIN_SESSION_SECRET).update(payload).digest('base64url')}`;
+  const response = await call('GET', '/rr/registration-audit', { session: { ...session, 'x-admin-session': key } });
+  assert.equal(response.statusCode, 401);
+  assert.equal(fake.requests.length, 0);
+});
+
+test('the cookie needs HTTPS everywhere but on this machine', async () => {
+  const cookieFor = async (host) => (await loadFunction('admin-login', env)(
+    request('POST', LOGIN, { body: { username: 'test-admin', password: 'test-password' }, headers: { host } }))).headers['Set-Cookie'];
+  for (const host of ['localhost:8888', '127.0.0.1:8888']) assert.doesNotMatch(await cookieFor(host), /Secure/);
+  for (const host of ['example.test', 'localhost.example.test', undefined]) assert.match(await cookieFor(host), /; Secure;/);
+});

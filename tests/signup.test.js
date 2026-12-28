@@ -55,3 +55,16 @@ test('signup errors are shown right above the buttons', () => {
   const error = template.indexOf('v-if="errorMessage"');
   assert.ok(error > template.indexOf('id="email"') && error < template.indexOf('class="dialog-buttons"'));
 });
+
+test('without env.js a search says that it cannot connect, or whom to contact when nobody is found', async () => {
+  let answer = () => { throw new TypeError('Failed to fetch'); };
+  const page = loadPage(SCRIPTS, { env: null, fetch: () => answer() });
+  const app = await page.setup('PlayerSignupApp');
+  const search = await page.setup('PlayerSearch', {}, (name, data) => (name === 'players-found' ? app.handlePlayersFound(data) : app.handleSearchError(data)));
+  search.searchInput.value = 'Able';
+  await search.handleSubmit({ preventDefault() {} });
+  assert.match(app.error.value, /Unable to connect/);
+  answer = () => ({ body: { players: [], total_found: 0, available_for_signup: 0 } });
+  await search.handleSubmit({ preventDefault() {} });
+  assert.match(app.error.value, /No players found.*contact BTTC support at [\d-]{12} \(TEXT ONLY\)/);
+});

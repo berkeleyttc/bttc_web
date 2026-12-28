@@ -149,3 +149,17 @@ test('an unreachable API answers 502 PROXY_ERROR, not a crash', async (t) => {
   const client = await connect(handler);
   await assert.rejects(client.updateMember(1, { firstName: 'Ann' }), /may not have been saved/);
 });
+
+test('a path that cannot be read is refused, and nothing is sent', () => withFake(async (fake, handler) => {
+  for (const path of [`${P}/rr/roster%`, `${P}/rr%5Croster`, `${P}/rr/roster%00`, `${P}/%2e%2e/users/export`, undefined]) {
+    const res = await handler({ ...request('GET', ''), path });
+    assert.strictEqual(res.statusCode, 404, path);
+    assert.strictEqual(JSON.parse(res.body).code, 'ROUTE_NOT_ALLOWED', path);
+  }
+  assert.strictEqual(fake.requests.length, 0);
+}));
+
+test('the proxy does not start without the address and the key of the API', () => {
+  assert.throws(() => loadFunction('api', { BTTC_API_KEY: 'test-key' }), /Missing required environment variable: BTTC_API\w*_URL/);
+  assert.throws(() => loadFunction('api', { BTTC_API_URL: 'http://127.0.0.1:9' }), /Missing required environment variable: BTTC_\w*API_KEY/);
+});
