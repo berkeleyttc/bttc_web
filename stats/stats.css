@@ -122,17 +122,11 @@
 .stats .search-box { margin: 16px 0 0; }
 .stats .search-box input { width: 100%; height: 48px; padding: 0 14px; font-size: 17px; border: 2px solid var(--table); border-radius: 6px; background: #fff; }
 .stats .search-box input::placeholder { color: var(--muted); opacity: 1; }
-.stats .rank-intro { display: grid; grid-template-columns: 320px 1fr; gap: 30px; margin-top: 26px; align-items: start; }
+.stats .rank-intro { margin-top: 26px; }
 .stats.is-searching .rank-intro { display: none; }
 .stats .rank-intro h2 { margin-top: 0; }
 .stats .rank-intro .chart-container { margin-top: 0; padding-top: 0; border-top: 0; min-width: 0; }
-.stats .rank-intro .chart-wrapper { height: 250px; }
-.stats .top-list { margin: 0; list-style: none; border-top: 2px solid var(--table-deep); }
-.stats .top-list li { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
-.stats .top-list .pos { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--table-deep); color: var(--table-deep); font: bold 17px/28px var(--narrow); text-align: center; }
-.stats .top-list li:first-child .pos { background: var(--ball); border-color: var(--ball); color: #1a1a1a; }
-.stats .top-list a { font-weight: bold; font-size: 15px; overflow-wrap: anywhere; }
-.stats .top-list .rating { font: bold 22px/1 var(--narrow); color: #444; font-variant-numeric: tabular-nums; }
+.stats .rank-intro .chart-wrapper { height: 340px; }
 .stats .players-list-container { margin-top: 26px; }
 .stats .players-list .rank-cell { width: 64px; text-align: center; font: bold 17px/1 var(--narrow); color: var(--table-deep); }
 .stats .players-list th.rank-cell { font: bold 11px/1.3 helvetica, arial, sans-serif; color: #444; }
@@ -255,7 +249,6 @@
 #footer .stats-credit { max-width: none; text-align: center; color: #666; }
 
 @media (max-width: 760px) {
-    .stats .rank-intro,
     .stats .form-row { grid-template-columns: 1fr; gap: 22px; }
 }
 
@@ -271,7 +264,7 @@
     .stats .scoreboard .lead .value { font-size: 44px; }
     .stats .scoreboard .label { font-size: 10px; letter-spacing: 0.05em; }
     .stats .chart-wrapper { height: 260px; }
-    .stats .rank-intro .chart-wrapper { height: 200px; }
+    .stats .rank-intro .chart-wrapper { height: 260px; }
     .stats .timeline-selector { display: flex; width: 100%; }
     .stats .timeline-btn { flex: 1; min-height: 44px; padding: 0 6px; }
     .stats th,

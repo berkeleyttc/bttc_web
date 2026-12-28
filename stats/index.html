@@ -41,7 +41,6 @@
         </div>
 
         <div class="rank-intro" id="rankIntro">
-            <div id="topPlayers"></div>
             <div class="chart-container" id="ratingDistributionChart" style="display: none;">
                 <h2>Where the club sits <span class="aside">active players by rating</span></h2>
                 <div class="chart-wrapper">
@@ -80,7 +79,6 @@
                 allPlayers = data.players || [];
                 displayPlayers(allPlayers);
                 updateStats(allPlayers.length, data.total_tournaments || 0);
-                displayTopPlayers(allPlayers);
                 document.getElementById('loading').style.display = 'none';
 
                 // Load rating distribution chart
@@ -192,7 +190,7 @@
                                     size: 11
                                 },
                                 autoSkip: true,
-                                maxTicksLimit: window.innerWidth < 600 ? 5 : 7,
+                                maxTicksLimit: window.innerWidth < 600 ? 5 : 12,
                                 // "100-150" is shown as "100"
                                 callback: function(value) {
                                     return String(this.getLabelForValue(value)).split('-')[0];
@@ -229,25 +227,6 @@
                 </div>
             `;
             document.getElementById('statsSummary').style.display = 'block';
-        }
-
-        /** The five highest ranked players, shown beside the rating chart */
-        function displayTopPlayers(players) {
-            const top = players
-                .filter(p => p.ranking !== null && p.ranking !== undefined)
-                .sort((a, b) => a.ranking - b.ranking)
-                .slice(0, 5);
-            if (top.length === 0) return;
-            let html = '<h2>Top of the table</h2><ol class="top-list">';
-            top.forEach(player => {
-                html += '<li>';
-                html += `<span class="pos">${player.ranking}</span>`;
-                html += `<a href="/stats/player/${encodeURIComponent(player.name)}">${escapeHtml(player.name)}</a>`;
-                html += `<span class="rating">${player.current_rating ?? ''}</span>`;
-                html += '</li>';
-            });
-            html += '</ol>';
-            document.getElementById('topPlayers').innerHTML = html;
         }
 
         function formatDate(dateStr) {
