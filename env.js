@@ -22,15 +22,12 @@ const ENV = {
   VENMO_HANDLE_ROT13: 'Ohaal-Yrr-3',   // rot13 -> the club Venmo handle
   
   // Registration Schedule
-  // Opening time (when registration opens each week)
+  // The API decides when registration opens and closes (its REGISTRATION_ settings, or
+  // hours set on one event). This is only the usual opening time, shown as "Next
+  // opening" before the next event has been created.
   REGISTRATION_OPENING_DAY: 4, // Thursday (0 = Sunday, 1 = Monday, ..., 4 = Thursday)
   REGISTRATION_OPENING_HOUR: 21, // 21:00 (9 PM)
   REGISTRATION_OPENING_MINUTE: 0,
-  
-  // Closing time (when registration closes each week)
-  REGISTRATION_CLOSING_DAY: 5, // Friday (0 = Sunday, 5 = Friday)
-  REGISTRATION_CLOSING_HOUR: 18, // 18:00 (6:00 PM)
-  REGISTRATION_CLOSING_MINUTE: 0,
   
   TIMEZONE: 'America/Los_Angeles',
   
@@ -39,17 +36,19 @@ const ENV = {
   FALLBACK_PLAYER_CAP: 65,
   
   // Cache Settings (Time To Live in seconds)
-  CACHE_TTL_ROSTER: 60,      // Roster cache TTL in seconds (default: 45s, range: 30-60s)
+  ROSTER_REFRESH_SECONDS: 60,  // How often an open roster page updates itself
   
   // Phone Validation
   PHONE_NUMBER_LENGTH: 10,
   PHONE_COUNTRY_CODE: 1,
   
   // Development
+  // Shows the registration form at any time. The API still refuses registrations outside
+  // its hours: set REGISTRATION_OPENS_DAYS_BEFORE=365 on a local API to try them.
   DEV_OVERRIDE: false,
   
   // Registration Control
-  // If true, registration is closed regardless of schedule (priority: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule)
+  // If true, registration is closed regardless of schedule (priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API)
   REGISTRATION_CLOSED: true
 };
 

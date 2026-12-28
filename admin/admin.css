@@ -112,7 +112,7 @@
   display: inline-block;
   margin-bottom: 1.5rem;
   padding: 0.5rem 1rem;
-  color: #0d6efd;
+  color: #0a58ca;
   text-decoration: none;
   font-weight: 600;
   font-size: 1rem;
@@ -176,6 +176,7 @@
 }
 
 .login-container {
+  box-sizing: border-box;
   max-width: 400px;
   margin: 4rem auto;
   padding: 2rem;
@@ -402,6 +403,22 @@
   padding-right: 0.75rem;
 }
 
+.pending-table th.sortable {
+  padding: 0;
+}
+
+.sort-button {
+  display: block;
+  width: 100%;
+  padding: 0.75rem 2rem 0.75rem 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .pending-table th.sortable::after {
   content: "";
   position: absolute;
@@ -412,16 +429,22 @@
 .pending-table th.sorted-asc::after {
   content: " ▲";
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
   right: 0.5rem;
-  color: #0d6efd;
+  color: #0a58ca;
   opacity: 1;
 }
 
 .pending-table th.sorted-desc::after {
   content: " ▼";
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
   right: 0.5rem;
-  color: #0d6efd;
+  color: #0a58ca;
   opacity: 1;
 }
 
@@ -505,7 +528,7 @@
 
 .confirm-button {
   padding: 0.5rem 1rem;
-  background-color: #28a745;
+  background-color: #1e7e34;
   color: white;
   border: none;
   border-radius: 6px;
@@ -518,7 +541,7 @@
 }
 
 .confirm-button:hover:not(:disabled) {
-  background-color: #218838;
+  background-color: #186429;
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
 }
@@ -527,6 +550,11 @@
   background-color: #6c757d;
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.promote-hint {
+  margin-bottom: 1rem;
+  font-family: 'PT Sans Narrow', Arial, sans-serif;
 }
 
 .confirm-button.processing {
@@ -600,9 +628,8 @@
   outline-offset: 2px;
 }
 
-.pending-table th:focus {
-  outline: 2px solid #0d6efd;
-  outline-offset: 2px;
+.sort-button:focus-visible {
+  outline-offset: -3px;
 }
 
 /* ========================================
@@ -761,6 +788,12 @@
   background-color: #fde8d8;
   color: #7d3209;
   border: 1px solid #f8c9a8;
+}
+
+.event-badge-promote {
+  background-color: #dbe9fb;
+  color: #0b3d80;
+  border: 1px solid #b6d1f5;
 }
 
 /* Status badges for audit */

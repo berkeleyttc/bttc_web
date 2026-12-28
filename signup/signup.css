@@ -159,6 +159,9 @@
   }
 
   .player-result {
+    display: block;
+    width: 100%;
+    color: inherit;
     border: 1px solid #ddd;
     background: #fafafa;
     padding: 1rem;
@@ -200,7 +203,7 @@
   }
 
   .player-signed-up {
-    color: #198754;
+    color: #146c43;
     font-weight: 700;
     margin-top: 0.5rem;
     font-family: 'PT Sans Narrow', Arial, sans-serif;
@@ -246,17 +249,16 @@
     left: 0;
     width: 100%;
     height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
     background-color: rgba(0, 0, 0, 0.5);
-    display: none;
+    display: flex;
     justify-content: center;
     align-items: center;
     z-index: 1000;
     padding: 1rem;
     box-sizing: border-box;
-  }
-
-  .dialog-overlay.show {
-    display: flex;
   }
 
   .dialog-box {
@@ -400,7 +402,7 @@
     display: inline-block;
     margin-bottom: 1.5rem;
     padding: 0.5rem 1rem;
-    color: #0d6efd;
+    color: #0a58ca;
     text-decoration: none;
     font-weight: 600;
     font-size: 1rem;
@@ -474,7 +476,7 @@
   }
 
   .step.active .step-label {
-    color: #0d6efd;
+    color: #0a58ca;
   }
 
   .step.completed .step-label {
@@ -1044,7 +1046,7 @@
 
   /* Inline RR registration link in success message */
   .rr-inline-link {
-    color: #0d6efd;
+    color: #0a58ca;
     text-decoration: underline;
     font-weight: 600;
     transition: color 0.2s ease;

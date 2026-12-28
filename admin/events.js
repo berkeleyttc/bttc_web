@@ -207,9 +207,9 @@ const EventsPanel = {
       <h3>Events</h3>
       <p class="audit-subtitle">Open the weekly event for registration, or close it when registration ends.</p>
 
-      <div v-if="successMessage" class="success-message">{{ successMessage }}</div>
+      <div v-if="successMessage" class="success-message" role="status">{{ successMessage }}</div>
 
-      <div v-if="error" class="error-message">
+      <div v-if="error" class="error-message" role="alert">
         <p><strong>Error:</strong></p>
         <p>{{ error }}</p>
       </div>

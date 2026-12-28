@@ -148,7 +148,7 @@
   }
 
   .lookup-subtext a {
-    color: #0d6efd;
+    color: #0a58ca;
     text-decoration: none;
     font-weight: 600;
   }
@@ -165,7 +165,7 @@
   }
 
   .lookup-toggle-link {
-    color: #0d6efd;
+    color: #0a58ca;
     text-decoration: none;
     font-size: 0.875rem;
     font-weight: 600;
@@ -241,7 +241,7 @@
 
   .input-prefix {
     padding: 0 1rem;
-    color: #6c757d;
+    color: #5c636a;
     background: #f8f9fa;
     border-right: 1px solid #e9ecef;
     font-size: 1rem;
@@ -260,7 +260,7 @@
   }
 
   .phone-input::placeholder {
-    color: #adb5bd;
+    color: #6c757d;
   }
 
   .phone-input:disabled {
@@ -749,7 +749,7 @@
     display: block;
     font-size: 0.875rem;
     font-weight: normal;
-    color: rgba(255, 255, 255, 0.9);
+    color: #fff;
   }
 
   /* Signup Section - Appears after player list */
@@ -1000,6 +1000,9 @@
     left: 0;
     width: 100%;
     height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
     background-color: rgba(0, 0, 0, 0.5);
     display: flex;
     justify-content: center;
@@ -1099,7 +1102,7 @@
     padding: 0.1rem 0.45rem;
     border-radius: 999px;
     background: #e9f2ff;
-    color: #0d6efd;
+    color: #0a58ca;
     font-weight: 700;
     font-size: 0.85rem;
     text-align: center;
@@ -1136,7 +1139,7 @@
   }
 
   .payment-instructions a {
-    color: #0d6efd;
+    color: #0a58ca;
     text-decoration: underline;
   }
 
@@ -1234,7 +1237,9 @@
     margin-bottom: 0.5rem;
   }
 
-  .comments-section h4 {
+  .comments-section label {
+    display: block;
+    font-weight: bold;
     margin-bottom: 0.5rem;
     color: #555;
     font-size: 1rem;

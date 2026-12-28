@@ -3,11 +3,11 @@
 // Each tool is a self-contained component defined in its own file.
 // Load order in index.html: admin.js → audit.js → events.js → shell.js
 
-const { createApp, ref, reactive, computed, onMounted } = Vue;
+const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
-const AUTH_KEY = 'bttc_admin_auth';
-const AUTH_TOKEN_KEY = 'bttc_admin_token';
-const AUTH_EXPIRES_KEY = 'bttc_admin_expires';
+// The server checks an HttpOnly cookie and this page's key (setAdminTabKey in
+// bttc-utils.js) on every admin request. The key is not stored anywhere, so
+// reloading or leaving the page signs the admin out.
 
 const AdminShell = {
   components: {
@@ -27,37 +27,27 @@ const AdminShell = {
     onMounted(() => {
       const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
       isLocalDevMode.value = apiUrl.includes('localhost') || apiUrl.includes('0.0.0.0') || apiUrl.includes('127.0.0.1');
-      checkAuth();
+      window.addEventListener('bttc-admin-login-required', handleLoginRequired);
+      window.addEventListener('pagehide', endSession);
     });
 
-    const checkAuth = () => {
-      try {
-        const isAuth = sessionStorage.getItem(AUTH_KEY);
-        const token = sessionStorage.getItem(AUTH_TOKEN_KEY);
-        const expires = sessionStorage.getItem(AUTH_EXPIRES_KEY);
-        if (isAuth === 'true' && token && expires) {
-          const expiresAt = parseInt(expires, 10);
-          if (Date.now() < expiresAt) {
-            isAuthenticated.value = true;
-            return;
-          }
-        }
-        clearAuth();
-      } catch (err) {
-        console.error('[AdminShell] Failed to check auth:', err);
-        clearAuth();
-      }
+    onUnmounted(() => {
+      window.removeEventListener('bttc-admin-login-required', handleLoginRequired);
+      window.removeEventListener('pagehide', endSession);
+    });
+
+    // Also when leaving the page: the Back button can bring it back as it was
+    const endSession = () => {
+      setAdminTabKey(null);
+      isAuthenticated.value = false;
     };
 
-    const clearAuth = () => {
-      try {
-        sessionStorage.removeItem(AUTH_KEY);
-        sessionStorage.removeItem(AUTH_TOKEN_KEY);
-        sessionStorage.removeItem(AUTH_EXPIRES_KEY);
-      } catch (err) {
-        console.error('[AdminShell] Failed to clear auth:', err);
-      }
+    const handleLoginRequired = () => {
+      endSession();
+      loginError.value = 'Your session has ended. Please sign in again.';
     };
+
+    const loginUrl = (apiUrl) => `${apiUrl.replace(/\/api$/, '')}/admin-login`;
 
     const login = async () => {
       loginError.value = '';
@@ -80,31 +70,25 @@ const AdminShell = {
         isLocalDevMode.value = isLocalDev;
 
         if (isLocalDev) {
-          const localUsername = typeof ENV !== 'undefined' ? ENV.ADMIN_USERNAME : 'admin';
-          const localPassword = typeof ENV !== 'undefined' ? ENV.ADMIN_PASSWORD : 'bttc2024';
-          if (username.value.trim() === localUsername && password.value === localPassword) {
-            const mockToken = 'local-dev-token-' + Date.now();
-            const expiresAt = Date.now() + (24 * 60 * 60 * 1000);
-            sessionStorage.setItem(AUTH_KEY, 'true');
-            sessionStorage.setItem(AUTH_TOKEN_KEY, mockToken);
-            sessionStorage.setItem(AUTH_EXPIRES_KEY, expiresAt.toString());
+          // Talking straight to a local API, with no proxy. Set ADMIN_USERNAME and
+          // ADMIN_PASSWORD in your local env.js; there are no defaults.
+          const localUsername = typeof ENV !== 'undefined' ? ENV.ADMIN_USERNAME : undefined;
+          const localPassword = typeof ENV !== 'undefined' ? ENV.ADMIN_PASSWORD : undefined;
+          if (localUsername && localPassword && username.value.trim() === localUsername && password.value === localPassword) {
             isAuthenticated.value = true;
             password.value = '';
           } else {
             loginError.value = 'Invalid username or password.';
           }
         } else {
-          const baseUrl = apiUrl.replace('/rr', '').replace('/api', '');
-          const response = await fetch(`${baseUrl}/admin-login`, {
+          const response = await fetch(loginUrl(apiUrl), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: username.value.trim(), password: password.value })
           });
           const data = await response.json();
           if (response.ok && data.success) {
-            sessionStorage.setItem(AUTH_KEY, 'true');
-            sessionStorage.setItem(AUTH_TOKEN_KEY, data.token);
-            sessionStorage.setItem(AUTH_EXPIRES_KEY, data.expiresAt.toString());
+            setAdminTabKey(data.tabKey);
             isAuthenticated.value = true;
             password.value = '';
           } else {
@@ -120,8 +104,13 @@ const AdminShell = {
     };
 
     const logout = () => {
-      clearAuth();
-      isAuthenticated.value = false;
+      if (!isLocalDevMode.value) {
+        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : '/.netlify/functions/api';
+        // Tidies up the cookie. If this fails, endSession still ends the session:
+        // the cookie is no use without this page's key
+        fetch(loginUrl(apiUrl), { method: 'DELETE' }).catch(() => {});
+      }
+      endSession();
       username.value = '';
       password.value = '';
       loginError.value = '';
@@ -152,7 +141,7 @@ const AdminShell = {
         <div v-if="isLocalDevMode" class="dev-mode-banner">
           🔧 Local Development Mode
         </div>
-        <div v-if="loginError" class="error-message">
+        <div v-if="loginError" class="error-message" role="alert">
           {{ loginError }}
         </div>
         <div class="form-group">
@@ -187,20 +176,23 @@ const AdminShell = {
 
     <div v-else class="admin-shell">
       <div class="admin-shell-header">
-        <nav class="admin-tabs">
+        <nav class="admin-tabs" aria-label="Admin sections">
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'approvals' }"
+            :aria-current="activeTab === 'approvals' ? 'page' : undefined"
             @click="activeTab = 'approvals'"
           >Registration Approvals</button>
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'audit' }"
+            :aria-current="activeTab === 'audit' ? 'page' : undefined"
             @click="activeTab = 'audit'"
           >Audit Log</button>
           <button
             class="admin-tab"
             :class="{ active: activeTab === 'events' }"
+            :aria-current="activeTab === 'events' ? 'page' : undefined"
             @click="activeTab = 'events'"
           >Events</button>
         </nav>
