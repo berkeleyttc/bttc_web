@@ -48,6 +48,7 @@ import { nameKey, compareNameKeys } from '../draw.js';
 // them -- this module imports `window.Vue` and cannot be loaded there. See member-form.js.
 import {
   AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
+  shownRating,
 } from '../member-form.js';
 
 const PAYMENT_METHODS = [
@@ -138,6 +139,13 @@ export const RosterTab = {
       if (rosterById.value.has(userId)) return { row: 'lm-onroster-row', label: 'on roster' };
       const w = waitlistById.value.get(userId);
       return w ? { row: 'lm-waiting-row', label: 'waitlist #' + w.position } : null;
+    }
+
+    /** A member's rating as text, with `from` after one that is only from sign-up. */
+    function ratingText(member, from = 'sign-up', none = '—') {
+      const { rating, fromSignUp } = shownRating(member);
+      if (fromSignUp) return rating + ' ' + from;
+      return rating ?? none;
     }
 
     /** The search results, each with its mark. */
@@ -236,6 +244,13 @@ export const RosterTab = {
     const pinHint = computed(() => pinProblem(form.token));
 
     const ratingHint = computed(() => ratingProblem(form.latest_rating));
+
+    /** The sign-up rating the empty Rating box stands for, or null. */
+    const signUpRating = computed(() => {
+      if (mode.value !== 'edit') return null;
+      const { rating, fromSignUp } = shownRating(selectedMember.value);
+      return fromSignUp ? rating : null;
+    });
 
     const unchanged = computed(() => (mode.value === 'edit'
       ? leftUnchanged(form, selectedMember.value) : {}));
@@ -439,11 +454,11 @@ export const RosterTab = {
       query, results, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
-      mode, form, duplicates, pinHint, ratingHint, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
+      mode, form, duplicates, pinHint, ratingHint, signUpRating, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
       capDraft,
       select, startCreate, startEdit, createMember, saveMember, undelete,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
-      feeLabel, statusLabel, rosterNotice, refreshRoster,
+      ratingText, feeLabel, statusLabel, rosterNotice, refreshRoster,
     };
   },
 
@@ -463,7 +478,7 @@ export const RosterTab = {
               :aria-current="m.user_id === selectedId" @click="select(m.user_id)">
         <span class="lm-grow">{{ m.last_name }}, {{ m.first_name }}</span>
         <span v-if="mark" class="lm-mark">{{ mark.label }}</span>
-        <span class="lm-num">{{ m.latest_rating ?? '—' }}</span>
+        <span class="lm-num">{{ ratingText(m) }}</span>
       </button>
       <div class="lm-rail-head" style="border-top:2px solid var(--color-divider);border-bottom:0">
         <button class="btn btn-secondary btn-block" type="button"
@@ -553,7 +568,7 @@ export const RosterTab = {
         <div class="card-kicker">Member details</div>
         <div class="card-title">{{ selectedMember.first_name }} {{ selectedMember.last_name }}</div>
         <p class="text-muted">
-          rating {{ selectedMember.latest_rating ?? '—' }} ·
+          rating {{ ratingText(selectedMember, 'from sign-up') }} ·
           {{ selectedMember.age_status || 'adult' }} ·
           {{ selectedMember.phone_number || 'no phone' }}
           <span v-if="selectedMember.is_active === false"> · deleted</span>
@@ -596,6 +611,8 @@ export const RosterTab = {
           <div class="field"><label>Rating</label>
             <input class="input" v-model="form.latest_rating" inputmode="numeric" />
             <p v-if="ratingHint" class="text-muted">{{ ratingHint }}</p>
+            <p v-if="signUpRating" class="text-muted">Gave {{ signUpRating }} when signing up.
+              Leave blank to keep that; a rating typed here replaces it.</p>
             <p v-if="unchanged.rating" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         </div>
         <div class="field"><label>Email</label>
@@ -629,7 +646,7 @@ export const RosterTab = {
           {{ duplicates.length }} member{{ duplicates.length === 1 ? '' : 's' }} already
           match this name:
           <span v-for="d in duplicates" :key="d.user_id">
-            {{ d.first_name }} {{ d.last_name }} ({{ d.latest_rating ?? 'unrated' }});
+            {{ d.first_name }} {{ d.last_name }} ({{ ratingText(d, 'sign-up', 'unrated') }});
           </span>
         </div>
 

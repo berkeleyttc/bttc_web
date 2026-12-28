@@ -25,6 +25,7 @@ import assert from 'node:assert/strict';
 
 import {
   UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
+  shownRating,
 } from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
@@ -177,5 +178,39 @@ describe('the rating the desk may type', () => {
   it('is a whole number', () => {
     assert.match(ratingProblem('17x0'), /whole number/);
     assert.match(ratingProblem('1740.5'), /whole number/);
+  });
+});
+
+describe('the rating a member is shown with', () => {
+  const signUp = {
+    first_name: 'Ada', last_name: 'Brightwater', phone_number: '5105550100', email: 'NA',
+    latest_rating: null, initial_rating: 1480, age_status: 'adult',
+  };
+
+  it('is the sign-up one, marked as such, only while there is no latest rating', () => {
+    assert.deepEqual(shownRating(signUp), { rating: 1480, fromSignUp: true });
+    assert.deepEqual(shownRating({ ...signUp, latest_rating: 1740 }),
+      { rating: 1740, fromSignUp: false });
+  });
+
+  it('is nothing when there is neither', () => {
+    for (const member of [{ latest_rating: null, initial_rating: null }, {}, null]) {
+      assert.deepEqual(shownRating(member), { rating: null, fromSignUp: false });
+    }
+  });
+
+  it('never puts the sign-up rating in the form, the save or the cached row', () => {
+    const form = editFormFor(signUp);
+    assert.equal(form.latest_rating, '');
+    const { fields, cached } = memberUpdate(form);
+    assert.equal(fields.latestRating, null);
+    assert.equal('latest_rating' in cached, false);
+    assert.equal(JSON.stringify([form, fields, cached]).includes('1480'), false);
+    assert.equal(leftUnchanged(form, signUp).rating, false);
+  });
+
+  it('loses the mark once a rating is saved', () => {
+    const { cached } = memberUpdate({ ...editFormFor(signUp), latest_rating: '1600' });
+    assert.deepEqual(shownRating({ ...signUp, ...cached }), { rating: 1600, fromSignUp: false });
   });
 });

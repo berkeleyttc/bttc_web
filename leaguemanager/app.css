@@ -324,6 +324,11 @@
 	color: var(--color-text);
 }
 
+/* "1480 sign-up" stays on one line; the name is what wraps. */
+#lm-app .lm-rail-row .lm-num {
+	white-space: nowrap;
+}
+
 #lm-app .lm-rail-row .lm-grow {
 	flex: 1;
 	min-width: 0;

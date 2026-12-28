@@ -109,6 +109,18 @@ export function pinProblem(raw) {
   return null;
 }
 
+/**
+ * The rating to show for a member, and whether it is only what they stated at sign-up.
+ *
+ * For display. `initial_rating` never goes into the form, the save or `latest_rating`: an
+ * empty `latest_rating` marks a new player on the printed sheets, and money reads it.
+ */
+export function shownRating(member) {
+  const m = member || {};
+  if (m.latest_rating != null) return { rating: m.latest_rating, fromSignUp: false };
+  return { rating: m.initial_rating || null, fromSignUp: !!m.initial_rating };
+}
+
 /** What is wrong with the rating as typed, or `null`. The server refuses these with a 422. */
 export function ratingProblem(raw) {
   const typed = String(raw ?? '').trim();
