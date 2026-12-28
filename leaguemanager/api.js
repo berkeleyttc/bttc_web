@@ -578,10 +578,12 @@ export function createClient({
       request('POST', '/rr/results', { gated: true, body: { ...ev(eventId) } }),
     updateRosterRow: (patch, eventId) =>
       request('POST', '/rr/roster/update', { gated: true, body: { ...ev(eventId), ...patch } }),
+    // A method means the desk has the money. With none, the field is left out of the body.
     addToRoster: (userId, paymentMethod, notes, eventId) =>
       request('POST', '/rr/roster/add',
-              { gated: true, body: { ...ev(eventId), user_id: userId,
-                                     payment_method: paymentMethod, notes: notes ?? null } }),
+              { gated: true, body: { ...ev(eventId), user_id: userId, settled: !!paymentMethod,
+                                     payment_method: paymentMethod || undefined,
+                                     notes: notes ?? null } }),
     removeFromRoster: (userId, eventId) =>
       request('POST', '/rr/roster/remove', { gated: true, body: { ...ev(eventId), user_id: userId } }),
     promoteFromWaitlist: (userId, eventId) =>

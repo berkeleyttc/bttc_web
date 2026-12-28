@@ -58,6 +58,27 @@ function callEveryGatedMutation(client) {
   ];
 }
 
+describe('adding to the roster says whether the player has paid', () => {
+  const sent = async (method) => {
+    const { calls, client } = harness();
+    await client.addToRoster(7, method, null, 9);
+    return calls[0].body;
+  };
+
+  for (const method of ['cash', 'zelle_venmo']) {
+    it('a method is a payment: ' + method, async () => {
+      assert.deepEqual(await sent(method),
+                       { event_id: 9, user_id: 7, settled: true, payment_method: method, notes: null });
+    });
+  }
+
+  it('with no method the player is unpaid and none is sent', async () => {
+    const body = await sent(null);
+    assert.equal(body.settled, false);
+    assert.ok(!('payment_method' in body));
+  });
+});
+
 describe('the lease rides as ?session_id= on the gated mutations', () => {
   it('names exactly eight of them, and publish is the eighth', () => {
     // Session 4 built seven; ticket 16's publish is the eighth. Ticket 23 Q14's list

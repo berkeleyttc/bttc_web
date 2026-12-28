@@ -392,6 +392,20 @@
 	flex: 1;
 }
 
+/* The member's buttons. `.input` is full width by default, which folds the Add button's
+   text into a column; here the select takes its own width and the row wraps instead. */
+#lm-app .lm-member-actions {
+	flex-wrap: wrap;
+}
+
+#lm-app .lm-member-actions .input {
+	width: auto;
+}
+
+#lm-app .lm-member-actions .btn {
+	white-space: nowrap;
+}
+
 /* The duplicate warning (ticket 21 Q7): advisory, pre-commit, and the create button is
    NEVER disabled -- `GenerateNewPlayer` never consulted the panel either. */
 #lm-app .lm-dupes {

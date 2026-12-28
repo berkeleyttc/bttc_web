@@ -57,6 +57,13 @@ const PAYMENT_METHODS = [
   { value: 'zelle_venmo', label: 'Venmo, Zelle, etc.' },
 ];
 
+/** The Add dropdown. The button says what it will record, and '' records no payment. */
+const ADD_CHOICES = [
+  { value: 'zelle_venmo', label: 'Venmo/Zelle', button: 'Add as paid, Venmo/Zelle' },
+  { value: 'cash', label: 'Cash', button: 'Add as paid, cash' },
+  { value: '', label: 'Unpaid', button: 'Add as unpaid' },
+];
+
 /**
  * The rail's three sort modes.
  *
@@ -288,15 +295,16 @@ export const RosterTab = {
       if (s) applySession(s);
     }
 
-    const addMethod = ref('cash');
+    const addMethod = ref(ADD_CHOICES[0].value);
+    const addButton = computed(() => ADD_CHOICES.find((c) => c.value === addMethod.value).button);
 
     async function addToRoster(userId) {
-      // `payment_method` is REQUIRED and is DECLARED INTENT, not a receipt (ticket 22
-      // Q15): the desk picks how they say they will pay, and `status` alone says
-      // whether it landed. Same as the online path, where a registrant declares
-      // zelle_venmo days early and stays `pending` until confirmed.
+      // A method chosen here is a receipt: the player joins settled. A refused add keeps
+      // the choice, to try again.
       const body = await run(() => api.addToRoster(userId, addMethod.value, null, eventId.value));
-      if (body) applyRosterWrite(body);
+      if (!body) return;
+      applyRosterWrite(body);
+      addMethod.value = ADD_CHOICES[0].value;
     }
 
     async function removeFromRoster(userId) {
@@ -461,7 +469,8 @@ export const RosterTab = {
       query, results, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
-      mode, form, duplicates, pinHint, ratingHint, signUpRating, unchanged, AGE_OPTIONS, PAYMENT_METHODS, addMethod,
+      mode, form, duplicates, pinHint, ratingHint, signUpRating, unchanged, AGE_OPTIONS, PAYMENT_METHODS,
+      ADD_CHOICES, addMethod, addButton,
       capDraft,
       select, startCreate, startEdit, createMember, saveMember, undelete,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
@@ -580,7 +589,7 @@ export const RosterTab = {
           {{ selectedMember.phone_number || 'no phone' }}
           <span v-if="selectedMember.is_active === false"> · deleted</span>
         </p>
-        <div class="lm-row2" style="margin-top:12px">
+        <div class="lm-row2 lm-member-actions" style="margin-top:12px">
           <!-- Only an explicit false is deleted. Null means active. -->
           <button v-if="selectedMember.is_active === false" class="btn btn-secondary"
                   type="button" :disabled="isReadOnly || busy" @click="undelete">Undelete</button>
@@ -589,10 +598,10 @@ export const RosterTab = {
           </button>
           <template v-if="!selectedRosterRow && !selectedWaitlistRow">
             <select class="input" v-model="addMethod" :disabled="isReadOnly">
-              <option v-for="p in PAYMENT_METHODS" :key="p.value" :value="p.value">{{ p.label }}</option>
+              <option v-for="c in ADD_CHOICES" :key="c.value" :value="c.value">{{ c.label }}</option>
             </select>
             <button class="btn btn-primary" type="button" :disabled="isReadOnly || busy"
-                    @click="addToRoster(selectedMember.user_id)">Add to roster »</button>
+                    @click="addToRoster(selectedMember.user_id)">{{ addButton }}</button>
           </template>
         </div>
       </div>
