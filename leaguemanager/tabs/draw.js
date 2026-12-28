@@ -862,9 +862,9 @@ export const DrawTab = {
         <p v-if="publishReason" class="lm-reason">{{ publishReason }}</p>
         <!-- Live during a re-draw, per the gate: the server still holds the committed
              draw and that is what goes up, not the edit beside this button. -->
-        <p v-if="publishesCommitted" class="lm-saved">
+        <div v-if="publishesCommitted" class="lm-banner" style="margin-top:12px">
           This publishes the committed draw, not the re-draw on screen.
-        </p>
+        </div>
         <!-- F40. It WARNS and never disables: this button is the remedy, so gating it on
              the condition would lock the operator out of the one click that clears it.
              Yields to the 'Taken down' row below when the page is gone rather than wrong;

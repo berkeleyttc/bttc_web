@@ -163,9 +163,9 @@ export const PrintingTab = {
             <input type="checkbox" v-model="ui.printPreview" /> show a screen preview
           </label>
         </div>
-        <p v-if="printsCommitted" class="lm-saved">
+        <div v-if="printsCommitted" class="lm-banner" style="margin-top:12px">
           This prints the committed draw, not the re-draw on screen.
-        </p>
+        </div>
         <p class="text-muted" style="font-size:12px;margin-top:12px">
           US Letter, margins zero, background graphics on. In Chrome's print dialog turn
           <b>Headers and footers</b> off and set <b>Scale</b> to 100% — each of the three
