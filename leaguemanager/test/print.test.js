@@ -24,7 +24,7 @@ import {
   captionFor, firstNameLastInitial, floorMapColumns, floorMapHeader,
   miniMapForGroup, miniMapRuns, padRating, playOrderLines, printedColumns,
   staircaseCells, tableText, compactDate, tablesUsed,
-  rosterLine, owesAtDesk, SHEET_FOOTER,
+  rosterLine, owesFee, owesAtDesk, SHEET_FOOTER,
 } from '../print.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -354,11 +354,22 @@ describe('the roster lines — docs/10 2.1, spaces included', () => {
     }
   });
 
-  it('sends to the desk whoever has not paid or has no rating', () => {
-    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: 1500 }), false);
-    assert.equal(owesAtDesk({ status: 'pending', draw_rating: 1500 }), true);
-    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: 0 }), true);
-    assert.equal(owesAtDesk({ status: 'confirmed', draw_rating: null }), true);
+  it('owes money only while pending with a fee above $0', () => {
+    assert.equal(owesFee({ status: 'pending', fee: 8 }), true);
+    assert.equal(owesFee({ status: 'pending', fee: 0 }), false, 'a director or a waived fee');
+    assert.equal(owesFee({ status: 'confirmed', fee: 8 }), false);
+    assert.equal(owesFee({ status: 'pending', fee: 0, draw_rating: 0 }), false);
+    assert.equal(owesFee({ status: 'confirmed', fee: 8, draw_rating: 0 }), false);
+    assert.equal(owesFee(undefined), false);
+  });
+
+  it('sends to the desk whoever owes money or has no rating', () => {
+    assert.equal(owesAtDesk({ status: 'pending', fee: 8, draw_rating: 1500 }), true);
+    assert.equal(owesAtDesk({ status: 'pending', fee: 0, draw_rating: 1500 }), false);
+    assert.equal(owesAtDesk({ status: 'confirmed', fee: 8, draw_rating: 1500 }), false);
+    assert.equal(owesAtDesk({ status: 'pending', fee: 0, draw_rating: 0 }), true);
+    assert.equal(owesAtDesk({ status: 'confirmed', fee: 8, draw_rating: 0 }), true);
+    assert.equal(owesAtDesk({ status: 'confirmed', fee: 8, draw_rating: null }), true);
     assert.equal(owesAtDesk(undefined), false, 'seated, but no longer on the roster');
   });
 

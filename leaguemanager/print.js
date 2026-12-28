@@ -103,14 +103,19 @@ export function padRating(rating) {
   return (rating < 1000 ? ' ' : '') + rating;
 }
 
+/** Owing money: pending with a fee above $0. The fee is the server's. `row` is the roster row. */
+export function owesFee(row) {
+  return !!row && row.status === 'pending' && row.fee > 0;
+}
+
 /**
- * Must this player see the front desk?  `Player.cs:1537`: unrated, or not paid -- the same
- * `pending` the Unpaid section goes by (ticket 22). It is the only thing on paper that
- * chases a payment. `row` is the roster row; someone seated but no longer on the roster has
- * none, and owes nothing.
+ * Must this player see the front desk?  Unrated, or owes money.  It is the only thing on paper
+ * that chases a payment.  This departs from `Player.cs:1537`, which flags anyone unpaid
+ * whatever they owe: a pending director or fee-waived player is not sent here.  Someone seated
+ * but no longer on the roster has no row, and owes nothing.
  */
 export function owesAtDesk(row) {
-  return !!row && (!row.draw_rating || row.status === 'pending');
+  return !!row && (!row.draw_rating || owesFee(row));
 }
 
 /**

@@ -279,10 +279,8 @@
    transcribed from `League Manager.dc.html`'s `Component.STATUS`; only the `-panel`
    variants were ever wired up. This is the row fill it was defined for.
 
-   Keyed on `status === 'pending'` LITERALLY, so a director or a fee-waived player tints
-   too. They owe nothing, and the rail says so only once you click through -- the
-   trade taken knowingly, against a `fee > 0 &&` guard that would have put money logic in
-   the browser. The desk clears them with the Cash button like anyone else.
+   Only for a player who owes (`print.js`'s `owesFee`): pending with a fee above $0, so a
+   director or a fee-waived player does not tint.
 
    `--lm-status-paid-row` stays unused, and deliberately: green lives in the centre pane
    (`.lm-centre.lm-paid` below), not in a rail where 64 tinted rows would drown the

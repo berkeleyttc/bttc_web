@@ -50,6 +50,7 @@ import {
   AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
   shownRating,
 } from '../member-form.js';
+import { owesFee } from '../print.js';
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -406,9 +407,15 @@ export const RosterTab = {
       return '$' + row.fee + (row.renting ? ' (incl. $2 rental)' : '');
     };
 
-    const statusLabel = (row) => (row.status === 'confirmed'
-      ? 'settled · ' + (row.payment_method === 'cash' ? 'cash' : 'online')
-      : 'unpaid');
+    const statusLabel = (row) => {
+      if (row.status !== 'confirmed') return 'unpaid';
+      const method = { cash: 'cash', zelle_venmo: 'online' }[row.payment_method];
+      return method ? 'settled · ' + method : 'settled';
+    };
+
+    /** The fee and whether it is paid. With no fee there is nothing to pay or to say. */
+    const moneyLine = (row) => (row.fee === 0
+      ? feeLabel(row) : feeLabel(row) + ' · ' + statusLabel(row));
 
     /**
      * The rail's order. A COMPUTED, never a mutation.
@@ -458,7 +465,7 @@ export const RosterTab = {
       capDraft,
       select, startCreate, startEdit, createMember, saveMember, undelete,
       addToRoster, removeFromRoster, promote, settle, toggleFlag, saveCap,
-      ratingText, feeLabel, statusLabel, rosterNotice, refreshRoster,
+      ratingText, moneyLine, owesFee, rosterNotice, refreshRoster,
     };
   },
 
@@ -489,7 +496,7 @@ export const RosterTab = {
     <!-- ══ CENTRE: the record, the forms, and the payment block ═════════════ -->
     <div class="lm-centre"
          :class="{ 'lm-paid': selectedRosterRow && selectedRosterRow.status === 'confirmed',
-                   'lm-unpaid': selectedRosterRow && selectedRosterRow.status === 'pending' }">
+                   'lm-unpaid': owesFee(selectedRosterRow) }">
 
       <div v-if="rosterNotice" class="lm-banner">
         <span class="lm-who">{{ rosterNotice }}</span>
@@ -515,7 +522,7 @@ export const RosterTab = {
       <div v-if="selectedRosterRow" style="margin-bottom:20px;padding-bottom:16px;
            border-bottom:2px solid var(--color-divider)">
         <div class="card-title">{{ selectedRosterRow.first_name }} {{ selectedRosterRow.last_name }}</div>
-        <p class="text-muted">{{ feeLabel(selectedRosterRow) }} · {{ statusLabel(selectedRosterRow) }}</p>
+        <p class="text-muted">{{ moneyLine(selectedRosterRow) }}</p>
         <div class="lm-row2" style="margin:10px 0">
           <button v-for="p in PAYMENT_METHODS" :key="p.value" type="button"
                   class="btn btn-secondary" :disabled="isReadOnly || busy"
@@ -693,13 +700,12 @@ export const RosterTab = {
           </button>
         </div>
       </div>
-      <!-- The row carries NO money column. An unsettled status tints it instead: the
-           literal flag, so a fee-waived player or a director reads as unpaid too and the
-           browser computes nothing about money. Green is not mirrored here. The centre
+      <!-- The row carries NO money column. A tint says they owe instead: pending with a fee
+           above $0, the server's fee. Green is not mirrored here. The centre
            pane already tints on lm-paid when you click through, and tinting all 64 rows
            would leave the amber reading as wallpaper rather than as an alert. -->
       <button v-for="r in sortedRoster" :key="r.user_id" type="button" class="lm-rail-row"
-              :class="{ 'lm-unpaid-row': r.status === 'pending' }"
+              :class="{ 'lm-unpaid-row': owesFee(r) }"
               :aria-current="r.user_id === selectedId" @click="select(r.user_id)">
         <span class="lm-grow">{{ r.first_name }} {{ r.last_name }}</span>
         <span class="lm-num">{{ r.draw_rating || '—' }}</span>
