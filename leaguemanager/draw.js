@@ -537,6 +537,7 @@ function findPlayersToPromote(ids, byId, max = MAX_PROMOTION_CANDIDATES) {
     if (!byId[id].toBePromoted) continue;
     counted += 1;
     if (counted <= max) out.push(id);        // a fourth is counted and left in place
+    else byId[id].note = 'not promoted: only three can move from one group';
   }
   for (const id of out) ids.splice(ids.indexOf(id), 1);
   return out;
@@ -577,7 +578,8 @@ function promoteInto(receiving, candidates, byId, gap, promoted, maxPlayers) {
 
     if (secondLowest != null
         && byId[cand].rating < byId[secondLowest].rating - gap) {
-      byId[cand].note = 'gap/not promoted';
+      byId[cand].note = 'not promoted: '
+        + (byId[secondLowest].rating - byId[cand].rating) + ' below, limit ' + Number(gap);
       demoted.push(cand);
       queue.shift();
       continue;
@@ -590,6 +592,7 @@ function promoteInto(receiving, candidates, byId, gap, promoted, maxPlayers) {
       // AddPlayer refused. Roll the eject back and demote the candidate instead.
       receiving.push(lowest);
       resortGroup(receiving, byId);
+      byId[cand].note = 'not promoted';
       demoted.push(cand);
       queue.shift();
       continue;
@@ -611,7 +614,10 @@ function promoteInto(receiving, candidates, byId, gap, promoted, maxPlayers) {
   }
 
   // "if anything went wrong" (:305-309): whatever is left in the queue goes down.
-  while (queue.length) demoted.push(queue.shift());
+  while (queue.length) {
+    byId[queue[0]].note = 'not promoted';
+    demoted.push(queue.shift());
+  }
   return demoted;
 }
 
@@ -630,7 +636,8 @@ function promoteInto(receiving, candidates, byId, gap, promoted, maxPlayers) {
  *
  * `players` carry `{userId, lastName, firstName, rating, toBePromoted}`. `groups` are
  * arrays of `userId`, rating-sorted, as `draw()` returns them. Neither input is
- * mutated; the returned `promoted` list is in promotion order.
+ * mutated; the returned `promoted` list is in promotion order. `notes[id].note` says why
+ * a flagged player did not move up, and is empty for everyone else.
  */
 export function promoteAllGroups(groups, players, gap = REJECT_PROMOTION_MAX_GAP) {
   const byId = {};
@@ -643,6 +650,9 @@ export function promoteAllGroups(groups, players, gap = REJECT_PROMOTION_MAX_GAP
 
   const out = groups.map((g) => g.slice());
   const promoted = [];
+  for (const id of out[0] || []) {
+    if (byId[id].toBePromoted) byId[id].note = 'not promoted: already in the top group';
+  }
 
   for (let i = 1; i < out.length; i += 1) {
     const receiving = out[i - 1];

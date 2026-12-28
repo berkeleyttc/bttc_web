@@ -494,6 +494,39 @@ describe('promotion, the branches with no oracle', () => {
   });
 });
 
+describe('why a ticked player was not promoted', () => {
+  const group = (ratings, ticked) => ratings.map((rating, i) => ({
+    userId: i + 1, lastName: 'L' + (i + 1), firstName: 'F', rating,
+    toBePromoted: ticked.includes(i + 1),
+  }));
+  const whys = (notes) => Object.values(notes).map((p) => p.note);
+
+  it('gives the distance to the second-lowest above and the limit in use', () => {
+    const players = group([2100, 2000, 1900, 1820], [4]);
+    const at = (gap) => promoteAllGroups([[1, 2, 3], [4]], players, gap).notes[4].note;
+    assert.equal(at(150), 'not promoted: 180 below, limit 150');
+    assert.equal(at(100), 'not promoted: 180 below, limit 100');
+    assert.equal(at(180), '', 'at the limit the player moves up');
+  });
+
+  it('says a ticked player in group 1 is already at the top', () => {
+    const { notes } = promoteAllGroups([[1, 2], [3, 4]], group([2000, 1900, 1800, 1700], [1]));
+    assert.deepEqual(whys(notes), ['not promoted: already in the top group', '', '', '']);
+  });
+
+  it('says only three can move from one group', () => {
+    const players = group([2000, 1990, 1980, 1970, 1960, 1950, 1940, 1930], [5, 6, 7, 8]);
+    const { notes } = promoteAllGroups([[1, 2, 3, 4], [5, 6, 7, 8]], players, 150);
+    assert.deepEqual(whys(notes).slice(4),
+      ['', '', '', 'not promoted: only three can move from one group']);
+  });
+
+  it('gives a plain answer when there is nobody above to eject', () => {
+    const { notes } = promoteAllGroups([[1, 2], [3]], group([2000, 1900, 1800], [1, 2, 3]));
+    assert.equal(notes[3].note, 'not promoted');
+  });
+});
+
 describe('adjustLowestRankings — Group.cs:169-207', () => {
   const person = (id, rating, last, flag = false) => ({
     userId: id, lastName: last, firstName: 'G', rating, toBePromoted: flag,

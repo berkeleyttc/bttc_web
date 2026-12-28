@@ -330,7 +330,9 @@ export const DrawTab = {
       // nobody, at most three candidates per group, gap measured against the
       // SECOND-lowest because the lowest is about to be ejected.
       const after = promoteAllGroups(base.groups, players.value, promotionGap.value);
-      return { ...base, groups: after.groups, promoted: new Set(after.promoted) };
+      return {
+        ...base, groups: after.groups, promoted: new Set(after.promoted), notes: after.notes,
+      };
     });
 
     /**
@@ -382,6 +384,9 @@ export const DrawTab = {
      */
     const committedRows = computed(() => {
       const out = [];
+      // The server stores only `promoted`: no reason here, and "by the draw" because the
+      // operator may have moved the player up by hand.
+      const ticked = new Set(session.roster.filter((r) => r.to_be_promoted).map((r) => r.user_id));
       for (const g of session.groups) {
         out.push({
           header: true, ordinal: g.ordinal, count: g.players.length,
@@ -394,12 +399,22 @@ export const DrawTab = {
             header: false, key: 'p' + p.user_id, userId: p.user_id, seed: p.seed,
             last: p.last_name, first: p.first_name, rating: p.rating_at_draw,
             group: g.ordinal,
-            note: p.promoted ? 'promoted' : '',
+            note: p.promoted ? 'promoted'
+              : (ticked.has(p.user_id) ? 'not promoted by the draw' : ''),
           });
         }
       }
       return out;
     });
+
+    function liveNote(p, i) {
+      const b = built.value;
+      if (b && b.promoted.has(p.userId)) return 'promoted';
+      // The reason is about the computed draw: none for a player since moved by hand.
+      const why = b && b.groups[i].includes(p.userId) ? b.notes[p.userId].note : '';
+      return [why, p.rating ? '' : 'no rating — set it before committing']
+        .filter(Boolean).join('; ');
+    }
 
     /** Flat rows: a header row per group, then its players. The design's shape. */
     const liveRows = computed(() => {
@@ -416,8 +431,7 @@ export const DrawTab = {
             header: false, key: 'p' + id, userId: id, seed: seedIdx + 1,
             last: p.lastName, first: p.firstName, rating: p.rating,
             group: i + 1,
-            note: (built.value && built.value.promoted.has(id)) ? 'promoted'
-              : (!p.rating ? 'no rating — set it before committing' : ''),
+            note: liveNote(p, i),
           });
         });
       });
