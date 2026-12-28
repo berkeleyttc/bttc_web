@@ -41,12 +41,12 @@
         <div id="content" style="display: none;">
             <nav class="section-nav" id="sectionNav">
                 <ul class="section-nav-list">
-                    <li class="section-nav-item"><a href="#stats" class="section-nav-link">Stats</a></li>
+                    <li class="section-nav-item"><a href="#stats" class="section-nav-link">Overview</a></li>
                     <li class="section-nav-item"><a href="#rating-chart" class="section-nav-link">Rating</a></li>
-                    <li class="section-nav-item"><a href="#performance-chart" class="section-nav-link">Performance</a></li>
-                    <li class="section-nav-item"><a href="#matches" class="section-nav-link">Matches</a></li>
+                    <li class="section-nav-item"><a href="#performance-chart" class="section-nav-link">Win rate</a></li>
+                    <li class="section-nav-item"><a href="#matches" class="section-nav-link">Nights</a></li>
                     <li class="section-nav-item"><a href="#head-to-head" class="section-nav-link">Head-to-Head</a></li>
-                    <li class="section-nav-item"><a href="#calendar" class="section-nav-link">Calendar</a></li>
+                    <li class="section-nav-item"><a href="#calendar" class="section-nav-link">Attendance</a></li>
                 </ul>
             </nav>
 
@@ -55,31 +55,32 @@
             </div>
 
             <div class="chart-container section-anchor" id="rating-chart">
-                <h2>Rating Over Time <span id="ratingChangeIndicator" style="font-size: 0.7em; font-weight: normal; margin-left: 10px;"></span></h2>
-                <div class="timeline-selector">
-                    <button class="timeline-btn" data-days="180" onclick="updateChart(180)">6 Months</button>
-                    <button class="timeline-btn" data-days="365" onclick="updateChart(365)">1 Year</button>
-                    <button class="timeline-btn active" data-days="null" onclick="updateChart(null)">All Time</button>
+                <div class="section-head">
+                    <h2>Rating and record <span id="ratingChangeIndicator"></span></h2>
+                    <div class="timeline-selector" role="group" aria-label="Period">
+                        <button class="timeline-btn" data-days="180" onclick="updateChart(180)">6 months</button>
+                        <button class="timeline-btn" data-days="365" onclick="updateChart(365)">1 year</button>
+                        <button class="timeline-btn active" data-days="null" onclick="updateChart(null)">All time</button>
+                    </div>
                 </div>
                 <div class="chart-wrapper">
                     <canvas id="ratingChart"></canvas>
                 </div>
-                <p style="font-size: 0.85em; color: #6c757d; margin-top: 10px; margin-bottom: 0; text-align: center; font-style: italic;">
-                    Click and drag to explore • Hold Ctrl and scroll to zoom in
-                </p>
-            </div>
+                <p class="chart-hint">Click and drag to explore • Hold Ctrl and scroll to zoom in</p>
 
-            <div class="chart-container section-anchor" id="performance-chart">
-                <h2>Performance vs Rating Ranges</h2>
-                <div class="chart-wrapper">
-                    <canvas id="performanceChart"></canvas>
+                <div class="form-row">
+                    <div id="recordCard"></div>
+                    <div class="section-anchor" id="performance-chart">
+                        <h3>Win rate by opponent rating</h3>
+                        <div id="performanceBars"></div>
+                    </div>
                 </div>
             </div>
 
             <div class="matches-table section-anchor" id="matches">
-                <h2>Recent Matches</h2>
+                <h2>Night by night</h2>
                 <div class="tournament-selector">
-                    <label for="tournamentSelect" style="margin-right: 10px;">Round Robin:</label>
+                    <label for="tournamentSelect">Round robin</label>
                     <div class="searchable-dropdown" id="tournamentDropdown">
                         <input type="text"
                                id="tournamentSelect"
@@ -89,15 +90,15 @@
                         <div class="searchable-dropdown-list" id="tournamentDropdownList"></div>
                     </div>
                 </div>
-                <div id="matchesStats" style="margin-bottom: 20px;"></div>
+                <div id="matchesStats"></div>
                 <div id="matchesTable"></div>
                 <div id="pagination" class="pagination" style="display: none;"></div>
             </div>
 
-            <div class="matches-table section-anchor" id="head-to-head" style="margin-top: 30px;">
+            <div class="matches-table section-anchor" id="head-to-head">
                 <h2>Head-to-Head</h2>
                 <div class="head-to-head-selector">
-                    <label for="opponentSelect" style="margin-right: 10px;">Select Opponent:</label>
+                    <label for="opponentSelect">Opponent</label>
                     <div class="searchable-dropdown" id="opponentDropdown">
                         <input type="text"
                                id="opponentSelect"
@@ -108,12 +109,12 @@
                         <div class="searchable-dropdown-list" id="opponentDropdownList"></div>
                     </div>
                 </div>
-                <div id="headToHeadTable" style="margin-top: 20px;"></div>
+                <div id="headToHeadTable"></div>
                 <div id="h2hPagination" class="pagination" style="display: none;"></div>
             </div>
 
-            <div class="chart-container section-anchor" id="calendar" style="margin-top: 30px;">
-                <h2>Round Robin Attendance Calendar</h2>
+            <div class="chart-container section-anchor" id="calendar">
+                <h2>Attendance</h2>
                 <div id="tournamentCalendar"></div>
             </div>
         </div>
@@ -140,7 +141,6 @@
         document.getElementById('playerName').textContent = playerName;
         document.title = `${playerName} - Statistics`;
         let ratingChart = null;
-        let performanceChart = null;
         let allRatingData = null;
         let currentPage = 1;
         let chartDaysBack = null; // Default to all time
@@ -160,6 +160,7 @@
         let h2hTotalPages = 0;
         let h2hPageSize = 20;
         let lastStats = null; // Shown again when the rating history arrives after them
+        let allTimeStats = null; // The headline numbers stay all-time whichever period is chosen
         let allTimeTopRatedWin = null; // Store all-time top-rated win (never changes)
         let allTimeTopRatedWinInfo = null; // Store all-time top-rated win info
 
@@ -708,7 +709,7 @@
             }
             items.forEach((item, index) => {
                 if (index === highlightedIndex) {
-                    item.style.background = '#ead9cf';
+                    item.style.background = '#eaf1fb';
                     item.style.color = '#1a1a1a';
                     // Scroll into view if needed
                     item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -768,26 +769,29 @@
             }
 
             // Display statistics
+            const played = playerWins + opponentWins;
             let html = `
-                <div class="head-to-head-stats">
-                    <div class="h2h-stat h2h-stat-win">
-                        <div class="value">${playerWins}</div>
-                        <div class="label">${escapeHtml(playerName)} Wins</div>
+                <div class="versus">
+                    <div class="versus-names">
+                        <div class="versus-side">
+                            <div class="name">${escapeHtml(playerName)}</div>
+                            <div class="value">${playerWins}<small>wins</small></div>
+                        </div>
+                        <div class="versus-mid">vs</div>
+                        <div class="versus-side them">
+                            <div class="name">${createPlayerLink(opponentName)}</div>
+                            <div class="value">${opponentWins}<small>wins</small></div>
+                        </div>
                     </div>
-                    <div class="h2h-stat h2h-stat-loss">
-                        <div class="value">${opponentWins}</div>
-                        <div class="label">${createPlayerLink(opponentName)} Wins</div>
-                    </div>
+                    <div class="share" role="img" aria-label="${escapeHtml(playerName)} won ${playerWins} of ${played}"><i style="width: ${played ? (playerWins / played) * 100 : 50}%"></i></div>
                 </div>
                 <table>
                     <thead>
                         <tr>
                             <th>Date</th>
-                            <th>${escapeHtml(playerName)}</th>
-                            <th>Rating</th>
-                            <th>Score</th>
-                            <th>Rating</th>
-                            <th>${createPlayerLink(opponentName)}</th>
+                            <th class="r">Rating</th>
+                            <th class="c">Score</th>
+                            <th class="r">Their rating</th>
                             <th>Result</th>
                         </tr>
                     </thead>
@@ -843,12 +847,10 @@
                 html += `
                     <tr>
                         <td>${dateCell}</td>
-                        <td>${escapeHtml(playerName)}</td>
-                        <td>${playerRatingStr}</td>
-                        <td>${(playerScore || opponentScore) ? `${playerScore || 0}-${opponentScore || 0}` : '—'}</td>
-                        <td>${opponentRatingStr}</td>
-                        <td>${createPlayerLink(opponentName)}</td>
-                        <td class="${resultClass}">${resultText}</td>
+                        <td class="r num">${playerRatingStr}</td>
+                        <td class="c score">${(playerScore || opponentScore) ? `${playerScore || 0}–${opponentScore || 0}` : '—'}</td>
+                        <td class="r num">${opponentRatingStr}</td>
+                        <td><span class="result ${resultClass || 'none'}">${resultText}</span></td>
                     </tr>
                 `;
             });
@@ -999,128 +1001,44 @@
         }
 
         function displayPerformanceChart(data) {
-            const ctx = document.getElementById('performanceChart').getContext('2d');
-            chartMessage('performanceChart', null);
+            const box = document.getElementById('performanceBars');
 
-            if (performanceChart) {
-                performanceChart.destroy();
-            }
+            // From the weakest opponents to the strongest
+            const ranges = [
+                ['100_plus_lower', 'Much lower rated', '100+ points below'],
+                ['50_100_lower', 'Lower rated', '50 to 100 below'],
+                ['similar', 'Similar rating', 'within 50 points'],
+                ['50_100_higher', 'Higher rated', '50 to 100 above'],
+                ['100_plus_higher', 'Much higher rated', '100+ points above']
+            ];
 
-            // Map range keys to display labels
-            const rangeLabels = {
-                '100_plus_higher': '100+ Points Higher',
-                '50_100_higher': '50-100 Points Higher',
-                'similar': 'Similar Rating (±50)',
-                '50_100_lower': '50-100 Points Lower',
-                '100_plus_lower': '100+ Points Lower'
-            };
-
-            // Order ranges from lowest to highest opponent rating
-            const rangeOrder = ['100_plus_lower', '50_100_lower', 'similar', '50_100_higher', '100_plus_higher'];
-
-            const labels = rangeOrder.map(key => rangeLabels[key]);
-            const winRates = rangeOrder.map(key => data[key]?.win_rate || 0);
-            const totals = rangeOrder.map(key => data[key]?.total || 0);
-
-            // Check if we have any data
-            const hasData = totals.some(total => total > 0);
-
-            if (!hasData) {
-                chartMessage('performanceChart', 'No match data available for performance analysis');
+            if (!ranges.some(([key]) => (data[key]?.total || 0) > 0)) {
+                box.innerHTML = '<div class="no-data">No match data available for performance analysis</div>';
                 return;
             }
 
-            performanceChart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Win Rate (%)',
-                        data: winRates,
-                        backgroundColor: winRates.map(rate => {
-                            if (rate >= 60) return '#28a745'; // Green for good performance
-                            if (rate >= 40) return '#ffc107'; // Yellow for moderate
-                            return '#dc3545'; // Red for poor performance
-                        }),
-                        borderColor: '#8f4723',
-                        borderWidth: 2
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: function(context) {
-                                    const index = context.dataIndex;
-                                    const rangeKey = rangeOrder[index];
-                                    const stats = data[rangeKey];
-                                    return [
-                                        `Win Rate: ${stats.win_rate}%`,
-                                        `Wins: ${stats.wins}`,
-                                        `Total Matches: ${stats.total}`
-                                    ];
-                                }
-                            }
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            max: 100,
-                            title: {
-                                display: true,
-                                text: 'Win Rate (%)',
-                                color: '#444',
-                                font: {
-                                    family: "'PT Sans Narrow', sans-serif",
-                                    size: 14,
-                                    weight: 'bold'
-                                }
-                            },
-                            ticks: {
-                                color: '#444',
-                                callback: function(value) {
-                                    return value + '%';
-                                }
-                            },
-                            grid: {
-                                color: '#ddd'
-                            }
-                        },
-                        x: {
-                            title: {
-                                display: true,
-                                text: 'Opponent Rating Range',
-                                color: '#444',
-                                font: {
-                                    family: "'PT Sans Narrow', sans-serif",
-                                    size: 14,
-                                    weight: 'bold'
-                                }
-                            },
-                            ticks: {
-                                color: '#444',
-                                maxRotation: 45,
-                                minRotation: 45
-                            },
-                            grid: {
-                                display: false
-                            }
-                        }
-                    }
-                }
+            let html = '<div class="bands">';
+            ranges.forEach(([key, label, detail]) => {
+                const total = data[key]?.total || 0;
+                const wins = data[key]?.wins || 0;
+                const rate = total ? Math.round(data[key].win_rate || 0) : 0;
+                html += `
+                    <div class="band${total ? '' : ' empty'}">
+                        <div class="band-label">${label}<small>${detail}</small></div>
+                        <div class="band-track"><i style="width: ${rate}%"></i></div>
+                        <div class="band-value">${total ? `<b>${rate}%</b>${wins} of ${total}` : '<b>–</b>no matches'}</div>
+                    </div>
+                `;
             });
+            html += `</div><p class="bands-note">Matches won, ${periodLabel()}. The dashed line marks 50%.</p>`;
+            box.innerHTML = html;
         }
 
         async function updateStats(daysBack) {
             const filter = daysBack ? `?days_back=${daysBack}` : '';
             await loadSection('stats', '/match-stats' + filter, stats => {
                 lastStats = stats;
+                if (!daysBack) allTimeStats = stats;
                 displayStats(stats);
             });
         }
@@ -1195,10 +1113,9 @@
             paginationDiv.innerHTML = html;
         }
 
-        function displayStats(stats) {
+        function displayStats(periodStats) {
             const cards = document.getElementById('statsCards');
-
-            // Debug: log what we're displaying
+            const stats = allTimeStats || periodStats;
 
             // Format date helper (uses parseLocalDate to avoid timezone issues)
             function formatDate(dateStr) {
@@ -1266,30 +1183,29 @@
             const topRatedWinToDisplay = allTimeTopRatedWin !== null ? allTimeTopRatedWin : stats.top_rated_win;
             const topRatedWinInfoToDisplay = allTimeTopRatedWinInfo !== null ? allTimeTopRatedWinInfo : stats.top_rated_win_info;
 
+            const has = v => v !== null && v !== undefined && v !== '';
             cards.innerHTML = `
-                <div class="stats-row row-1">
-                    <div class="stat-card current-rating">
+                <div class="scoreboard">
+                    <div class="stat-card lead">
                         <div class="value">${currentRating}</div>
                         <div class="label">Current Rating</div>
                     </div>
-                    <div class="stat-card highest-rating">
-                        <div class="value">${(stats.highest_rating !== null && stats.highest_rating !== undefined && stats.highest_rating !== '') ? stats.highest_rating : 'N/A'}</div>
+                    <div class="stat-card">
+                        <div class="value">${has(stats.highest_rating) ? stats.highest_rating : 'N/A'}</div>
                         <div class="label">Highest Rating</div>
                         ${highestRatingDate ? `
                             <div class="sub-info">${formatDate(highestRatingDate)}</div>
                         ` : ''}
                     </div>
                     <div class="stat-card">
-                        <div class="value">${(stats.ranking !== null && stats.ranking !== undefined) ? `#${stats.ranking}` : 'N/A'}</div>
+                        <div class="value">${has(stats.ranking) ? `#${stats.ranking}` : 'N/A'}</div>
                         <div class="label">Rank</div>
                         ${(stats.ranking && stats.total_players > 0) ? `
-                            <div class="sub-info" style="margin-top: 8px; font-size: 0.95em; color: #666;">
-                                Top ${Math.ceil((stats.ranking / stats.total_players) * 100)}%
-                            </div>
+                            <div class="sub-info"><span class="chip">Top ${Math.ceil((stats.ranking / stats.total_players) * 100)}%</span></div>
                         ` : ''}
                     </div>
                     <div class="stat-card">
-                        <div class="value ${topRatedWinInfoToDisplay ? 'extra-small' : ''}">${(topRatedWinToDisplay !== null && topRatedWinToDisplay !== undefined && topRatedWinToDisplay !== '') ? topRatedWinToDisplay : 'N/A'}</div>
+                        <div class="value">${has(topRatedWinToDisplay) ? topRatedWinToDisplay : 'N/A'}</div>
                         <div class="label">Top Rated Win</div>
                         ${topRatedWinInfoToDisplay ? `
                             <div class="sub-info">${createPlayerLink(topRatedWinInfoToDisplay.opponent_name || 'Unknown')}</div>
@@ -1297,35 +1213,30 @@
                         ` : ''}
                     </div>
                 </div>
-                <div class="stats-row row-2">
-                    <div class="stat-card">
-                        <div class="value">${stats.total_tournaments || 0}</div>
-                        <div class="label">Total Round Robins Attended</div>
-                    </div>
-                    <div class="stat-card wins">
-                        <div class="value">${stats.wins || 0}</div>
-                        <div class="label">Wins</div>
-                    </div>
-                    <div class="stat-card losses">
-                        <div class="value">${stats.losses || 0}</div>
-                        <div class="label">Losses</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="value">${(stats.win_percentage || 0).toFixed(1)}%</div>
-                        <div class="label">Win Percentage</div>
-                    </div>
-                </div>
-                <div class="stats-row row-3">
-                    <div class="stat-card">
-                        <div class="value small">${formatDate(stats.date_joined)}</div>
-                        <div class="label">Date Joined</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="value small">${formatDate(stats.last_match_date)}</div>
-                        <div class="label">Last Match</div>
-                    </div>
+                <p class="meta-line">Playing since <b>${formatDate(stats.date_joined)}</b> · Last match <b>${formatDate(stats.last_match_date)}</b></p>
+            `;
+
+            // Wins, losses and nights follow the period buttons, so they sit under the chart
+            const wins = periodStats.wins || 0;
+            const losses = periodStats.losses || 0;
+            const winPct = periodStats.win_percentage || 0;
+            const nights = periodStats.total_tournaments || 0;
+            document.getElementById('recordCard').innerHTML = `
+                <div class="record">
+                    <h3>Record <span class="aside">${periodLabel()}</span></h3>
+                    <div class="big">${winPct.toFixed(1)}%<small>of matches won</small></div>
+                    <div class="share" role="img" aria-label="${wins} wins, ${losses} losses"><i style="width: ${(wins + losses) ? (wins / (wins + losses)) * 100 : 0}%"></i></div>
+                    <div class="share-labels"><span><b>${wins}</b>${wins === 1 ? 'win' : 'wins'}</span><span><b>${losses}</b>${losses === 1 ? 'loss' : 'losses'}</span></div>
+                    <p class="record-nights"><b>${nights}</b> round ${nights === 1 ? 'robin' : 'robins'} played</p>
                 </div>
             `;
+        }
+
+        /** The period chosen above the rating chart, in words */
+        function periodLabel() {
+            if (chartDaysBack === 180) return 'last 6 months';
+            if (chartDaysBack === 365) return 'last year';
+            return 'all time';
         }
 
         function displayRatingChart(data, daysBack = null) {
@@ -1447,11 +1358,11 @@
                     ratingChange = lastRating - firstRating;
 
                     if (ratingChange > 0) {
-                        ratingChangeText = `<span style="color: #28a745;">+${ratingChange} points</span>`;
+                        ratingChangeText = `<span class="delta up">+${ratingChange} points</span>`;
                     } else if (ratingChange < 0) {
-                        ratingChangeText = `<span style="color: #dc3545;">${ratingChange} points</span>`;
+                        ratingChangeText = `<span class="delta down">−${Math.abs(ratingChange)} points</span>`;
                     } else {
-                        ratingChangeText = `<span style="color: #b0b0b0;">0 points</span>`;
+                        ratingChangeText = `<span class="delta flat">0 points</span>`;
                     }
                 }
             }
@@ -1472,27 +1383,42 @@
             const minDateWithPadding = new Date(minDate.getTime() - padding);
             const maxDateWithPadding = new Date(maxDate.getTime() + padding);
 
+            // The peak is marked in orange; single nights get dots only when there are few of them
+            const peakIndex = finalChartData.reduce((best, d, i, all) => d.y > all[best].y ? i : best, 0);
+            const showDots = finalChartData.length <= 60;
+            const narrow = window.innerWidth < 600;
+            const fill = ctx.createLinearGradient(0, 0, 0, ctx.canvas.parentElement.clientHeight || 320);
+            fill.addColorStop(0, 'rgba(31, 78, 157, 0.28)');
+            fill.addColorStop(1, 'rgba(31, 78, 157, 0.02)');
+
             ratingChart = new Chart(ctx, {
                 type: 'line',
                 data: {
                     datasets: [{
                         label: 'Rating',
                         data: finalChartData,
-                        borderColor: '#8f4723',
-                        backgroundColor: 'rgba(143, 71, 35, 0.2)',
+                        borderColor: '#1f4e9d',
+                        borderWidth: 2,
+                        backgroundColor: fill,
                         tension: 0.1,
                         fill: true,
                         spanGaps: false,
-                        pointRadius: 4,
+                        pointRadius: c => c.dataIndex === peakIndex ? 6 : (showDots ? 3 : 0),
                         pointHoverRadius: 6,
-                        pointBackgroundColor: '#8f4723',
-                        pointBorderColor: '#fff',
-                        pointBorderWidth: 2
+                        pointHitRadius: 8,
+                        pointBackgroundColor: c => c.dataIndex === peakIndex ? '#f7941d' : '#1f4e9d',
+                        pointBorderColor: c => c.dataIndex === peakIndex ? '#132f63' : '#fff',
+                        pointBorderWidth: c => c.dataIndex === peakIndex ? 2 : 1
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    },
                     plugins: {
                         legend: {
                             display: false
@@ -1515,8 +1441,8 @@
                                 drag: {
                                     enabled: true,
                                     modifierKey: null,
-                                    backgroundColor: 'rgba(143, 71, 35, 0.1)',
-                                    borderColor: 'rgba(143, 71, 35, 0.3)',
+                                    backgroundColor: 'rgba(31, 78, 157, 0.12)',
+                                    borderColor: 'rgba(31, 78, 157, 0.45)',
                                     borderWidth: 1
                                 }
                             },
@@ -1536,7 +1462,7 @@
                                 if (!tooltipEl) {
                                     tooltipEl = document.createElement('div');
                                     tooltipEl.id = 'chartTooltip';
-                                    tooltipEl.style.cssText = 'position: fixed; background: #fff; border: 1px solid #8f4723; border-radius: 4px; padding: 8px 12px; pointer-events: none; opacity: 0; z-index: 1000; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-family: "PT Sans Narrow", sans-serif; transform: translate(-50%, -100%);';
+                                    tooltipEl.style.cssText = 'position: fixed; background: #fff; border: 1px solid #132f63; border-radius: 4px; padding: 8px 12px; pointer-events: none; opacity: 0; z-index: 1000; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-family: "PT Sans Narrow", sans-serif; transform: translate(-50%, -100%);';
                                     document.body.appendChild(tooltipEl);
                                 }
 
@@ -1562,11 +1488,11 @@
                                     const change = value - previousValue;
 
                                     if (change > 0) {
-                                        changeHtml = ` <span style="color: #28a745; font-weight: bold;">+${change}</span>`;
+                                        changeHtml = ` <span style="color: #1b7a3d; font-weight: bold;">+${change}</span>`;
                                     } else if (change < 0) {
-                                        changeHtml = ` <span style="color: #dc3545; font-weight: bold;">${change}</span>`;
+                                        changeHtml = ` <span style="color: #b3261e; font-weight: bold;">−${Math.abs(change)}</span>`;
                                     } else {
-                                        changeHtml = ` <span style="color: #b0b0b0;">0</span>`;
+                                        changeHtml = ` <span style="color: #5f6368;">0</span>`;
                                     }
                                 }
 
@@ -1578,7 +1504,7 @@
 
                                 tooltipEl.innerHTML = `
                                     <div style="font-weight: bold; color: #222; font-size: 1.1em; text-align: center; margin-bottom: 6px; border-bottom: 1px solid #ddd; padding-bottom: 6px;">${title}</div>
-                                    <div style="color: #8f4723; text-align: center;">${value}${changeHtml}</div>
+                                    <div style="color: #132f63; font-weight: bold; font-size: 1.3em; text-align: center;">${value}${changeHtml}</div>
                                 `;
 
                                 const position = chart.canvas.getBoundingClientRect();
@@ -1600,14 +1526,18 @@
                                 display: false
                             },
                             ticks: {
-                                color: '#444',
+                                color: '#5f6368',
+                                maxTicksLimit: 7,
                                 callback: function(value) {
                                     // Remove commas from rating numbers - just return the number as string
                                     return value.toString();
                                 }
                             },
+                            border: {
+                                display: false
+                            },
                             grid: {
-                                color: '#ddd'
+                                color: '#ece7de'
                             }
                         },
                         x: {
@@ -1615,7 +1545,7 @@
                             time: {
                                 unit: 'day',
                                 displayFormats: {
-                                    day: 'MMM d, yyyy'
+                                    day: (daysBack && daysBack <= 365) ? 'MMM d' : 'MMM yyyy'
                                 },
                                 tooltipFormat: 'MMM d, yyyy'
                             },
@@ -1627,14 +1557,18 @@
                             offset: true,
                             bounds: 'data',
                             ticks: {
-                                color: '#444',
-                                maxRotation: 45,
-                                minRotation: 45,
+                                color: '#5f6368',
+                                maxRotation: 0,
+                                minRotation: 0,
                                 autoSkip: true,
-                                maxTicksLimit: 12
+                                maxTicksLimit: narrow ? 4 : 8
+                            },
+                            border: {
+                                color: '#132f63',
+                                width: 2
                             },
                             grid: {
-                                color: '#ddd'
+                                display: false
                             }
                         }
                     }
@@ -1666,17 +1600,13 @@
             });
 
             // Display statistics
+            const nightId = matches[0].tournament_id;
             statsDiv.innerHTML = `
-                <div class="head-to-head-stats">
-                    <div class="h2h-stat h2h-stat-win">
-                        <div class="value">${wins}</div>
-                        <div class="label">Wins</div>
-                    </div>
-                    <div class="h2h-stat h2h-stat-loss">
-                        <div class="value">${losses}</div>
-                        <div class="label">Losses</div>
-                    </div>
-                </div>
+                <p class="night-line">
+                    <span><b>${wins}</b> won</span>
+                    <span><b>${losses}</b> lost</span>
+                    ${nightId ? `<a class="btn" href="/stats/tournament/${nightId}">Full results for this night</a>` : ''}
+                </p>
             `;
 
             // Group matches by tournament_id
@@ -1696,13 +1626,13 @@
                 const tournamentMatches = matchesByTournament[tournamentId];
                 const firstMatch = tournamentMatches[0];
 
-                // Add tournament link above the table (not part of the table)
-                if (firstMatch.tournament_id) {
-                    html += `<div style="margin-top: 20px; margin-bottom: 10px;"><a href="/stats/tournament/${firstMatch.tournament_id}" style="color: #8f4723; text-decoration: none; font-weight: 600; font-size: 1.1em;">View Round Robin</a></div>`;
+                // More than one night in the list: each further table gets its own link
+                if (firstMatch.tournament_id && String(firstMatch.tournament_id) !== String(matches[0].tournament_id)) {
+                    html += `<p class="night-line" style="margin-top: 20px;"><a class="btn" href="/stats/tournament/${firstMatch.tournament_id}">Full results for this night</a></p>`;
                 }
 
                 // Table for this tournament group
-                html += '<table><thead><tr><th>Date</th><th>Opponent</th><th>Rating</th><th>Score</th><th>Result</th></tr></thead><tbody>';
+                html += '<table class="night-table"><thead><tr><th>Date</th><th>Opponent</th><th class="r">Rating</th><th class="c">Score</th><th>Result</th></tr></thead><tbody>';
 
                 tournamentMatches.forEach((match) => {
 
@@ -1770,9 +1700,9 @@
                         <tr>
                             <td>${dateCell}</td>
                             <td>${createPlayerLink(opponent)}</td>
-                            <td>${opponentRatingStr}</td>
-                            <td>${(playerScore || opponentScore) ? `${playerScore}-${opponentScore}` : '—'}</td>
-                            <td class="${resultClass}">${resultText}</td>
+                            <td class="r num">${opponentRatingStr}</td>
+                            <td class="c score">${(playerScore || opponentScore) ? `${playerScore}–${opponentScore}` : '—'}</td>
+                            <td><span class="result ${resultClass || 'none'}">${resultText}</span></td>
                         </tr>
                     `;
                 });
@@ -1794,7 +1724,7 @@
                 return escapeHtml(playerName || 'Unknown');
             }
             const encodedName = encodeURIComponent(playerName);
-            return `<a href="/stats/player/${encodedName}" style="color: #8f4723; text-decoration: none;">${escapeHtml(playerName)}</a>`;
+            return `<a href="/stats/player/${encodedName}">${escapeHtml(playerName)}</a>`;
         }
 
         function displayTournamentCalendar(tournaments) {
@@ -1864,7 +1794,8 @@
 
             const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-            let html = '<div class="tournament-calendar">';
+            let html = '<p class="calendar-legend"><span><span class="calendar-date attended">12</span>Played</span><span><span class="calendar-date not-attended">19</span>Held, did not play</span><span>Each date opens the original result.</span></p>';
+            html += '<div class="tournament-calendar">';
 
             years.forEach(year => {
                 const yearTournaments = tournamentsByYear[year];
@@ -1883,7 +1814,9 @@
                     tournamentsByMonth[month].sort((a, b) => a.day - b.day);
                 });
 
-                html += `<div class="calendar-year"><h3>${year}</h3><div class="calendar-months">`;
+                const played = yearTournaments.filter(t => t.attended).length;
+                // The two newest years start open; older ones open on click
+                html += `<details class="calendar-year"${years.indexOf(year) < 2 ? ' open' : ''}><summary>${year}<small>played ${played} of ${yearTournaments.length} nights</small></summary><div class="calendar-months">`;
 
                 // Show all 12 months in order (Jan to Dec, left to right)
                 for (let month = 0; month < 12; month++) {
@@ -1906,7 +1839,7 @@
                     html += '</div></div>';
                 }
 
-                html += '</div></div>';
+                html += '</div></details>';
             });
 
             html += '</div>';

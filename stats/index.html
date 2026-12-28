@@ -30,21 +30,24 @@
         <div id="main" class="container_12 clearfix stats">
         <a href="/results.html" class="back-link">← Back to Results</a>
         <h1>Player Stats</h1>
-        <p>Rankings, ratings and match history from the club's Friday round robins.</p>
+        <p class="lede">Rankings, ratings and match history from the club's Friday round robins.</p>
 
         <div class="stats-summary" id="statsSummary" style="display: none;">
-            <div class="stats-grid" id="statsGrid"></div>
-        </div>
-
-        <div class="chart-container" id="ratingDistributionChart" style="display: none;">
-            <h2>Rating Distribution (Active Players - Last Year)</h2>
-            <div class="chart-wrapper">
-                <canvas id="distributionChart"></canvas>
-            </div>
+            <div class="scoreboard cols-3" id="statsGrid"></div>
         </div>
 
         <div class="search-box">
-            <input type="text" id="playerSearch" placeholder="Search for a player..." autocomplete="off">
+            <input type="search" id="playerSearch" placeholder="Find a player by name" aria-label="Find a player by name" autocomplete="off">
+        </div>
+
+        <div class="rank-intro" id="rankIntro">
+            <div id="topPlayers"></div>
+            <div class="chart-container" id="ratingDistributionChart" style="display: none;">
+                <h2>Where the club sits <span class="aside">active players by rating</span></h2>
+                <div class="chart-wrapper">
+                    <canvas id="distributionChart"></canvas>
+                </div>
+            </div>
         </div>
 
         <div id="loading" class="loading">Loading players...</div>
@@ -77,6 +80,7 @@
                 allPlayers = data.players || [];
                 displayPlayers(allPlayers);
                 updateStats(allPlayers.length, data.total_tournaments || 0);
+                displayTopPlayers(allPlayers);
                 document.getElementById('loading').style.display = 'none';
 
                 // Load rating distribution chart
@@ -91,8 +95,9 @@
                 const data = await getStats('/rating-distribution');
 
                 if (data.buckets && data.buckets.length > 0) {
-                    displayRatingDistribution(data);
+                    // Shown first: a chart made inside a hidden box can stay 0 pixels wide
                     document.getElementById('ratingDistributionChart').style.display = 'block';
+                    displayRatingDistribution(data);
                 }
             } catch (error) {
                 document.querySelector('#ratingDistributionChart .chart-wrapper').style.display = 'none';
@@ -115,9 +120,12 @@
                     datasets: [{
                         label: 'Number of Players',
                         data: data.buckets || [],
-                        backgroundColor: '#8f4723',
-                        borderColor: '#6a2a13',
-                        borderWidth: 2
+                        backgroundColor: '#1f4e9d',
+                        hoverBackgroundColor: '#f7941d',
+                        borderWidth: 0,
+                        borderRadius: 2,
+                        categoryPercentage: 0.9,
+                        barPercentage: 0.9
                     }]
                 },
                 options: {
@@ -128,7 +136,12 @@
                             display: false
                         },
                         tooltip: {
+                            backgroundColor: '#132f63',
+                            displayColors: false,
                             callbacks: {
+                                title: function(items) {
+                                    return 'Rated ' + items[0].label;
+                                },
                                 label: function(context) {
                                     return `${context.parsed.y} player${context.parsed.y !== 1 ? 's' : ''}`;
                                 }
@@ -139,7 +152,7 @@
                         y: {
                             beginAtZero: true,
                             title: {
-                                display: true,
+                                display: false,
                                 text: 'Number of Players',
                                 color: '#444',
                                 font: {
@@ -149,17 +162,20 @@
                                 }
                             },
                             ticks: {
-                                color: '#444',
-                                stepSize: 1,
-                                precision: 0
+                                color: '#5f6368',
+                                precision: 0,
+                                maxTicksLimit: 6
+                            },
+                            border: {
+                                display: false
                             },
                             grid: {
-                                color: '#ddd'
+                                color: '#ece7de'
                             }
                         },
                         x: {
                             title: {
-                                display: true,
+                                display: false,
                                 text: 'Rating Range',
                                 color: '#444',
                                 font: {
@@ -169,14 +185,22 @@
                                 }
                             },
                             ticks: {
-                                color: '#444',
+                                color: '#5f6368',
                                 maxRotation: 0,
                                 minRotation: 0,
                                 font: {
                                     size: 11
                                 },
                                 autoSkip: true,
-                                maxTicksLimit: 15
+                                maxTicksLimit: window.innerWidth < 600 ? 5 : 7,
+                                // "100-150" is shown as "100"
+                                callback: function(value) {
+                                    return String(this.getLabelForValue(value)).split('-')[0];
+                                }
+                            },
+                            border: {
+                                color: '#132f63',
+                                width: 2
                             },
                             grid: {
                                 display: false
@@ -189,17 +213,41 @@
 
         function updateStats(playerCount, totalTournaments) {
             const statsGrid = document.getElementById('statsGrid');
+            const ranked = allPlayers.filter(p => p.ranking !== null && p.ranking !== undefined).length;
             statsGrid.innerHTML = `
-                <div class="stat-item">
-                    <div class="value">${playerCount}</div>
-                    <div class="label">Total Players</div>
+                <div class="stat-card">
+                    <div class="value">${ranked.toLocaleString('en-US')}</div>
+                    <div class="label">Ranked players</div>
                 </div>
-                <div class="stat-item">
-                    <div class="value">${totalTournaments}</div>
-                    <div class="label">Total Round Robins</div>
+                <div class="stat-card">
+                    <div class="value">${playerCount.toLocaleString('en-US')}</div>
+                    <div class="label">Players all time</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value">${totalTournaments.toLocaleString('en-US')}</div>
+                    <div class="label">Round robins</div>
                 </div>
             `;
             document.getElementById('statsSummary').style.display = 'block';
+        }
+
+        /** The five highest ranked players, shown beside the rating chart */
+        function displayTopPlayers(players) {
+            const top = players
+                .filter(p => p.ranking !== null && p.ranking !== undefined)
+                .sort((a, b) => a.ranking - b.ranking)
+                .slice(0, 5);
+            if (top.length === 0) return;
+            let html = '<h2>Top of the table</h2><ol class="top-list">';
+            top.forEach(player => {
+                html += '<li>';
+                html += `<span class="pos">${player.ranking}</span>`;
+                html += `<a href="/stats/player/${encodeURIComponent(player.name)}">${escapeHtml(player.name)}</a>`;
+                html += `<span class="rating">${player.current_rating ?? ''}</span>`;
+                html += '</li>';
+            });
+            html += '</ol>';
+            document.getElementById('topPlayers').innerHTML = html;
         }
 
         function formatDate(dateStr) {
@@ -275,7 +323,7 @@
             rankedPlayers.forEach(player => {
                 const playerUrl = `/stats/player/${encodeURIComponent(player.name)}`;
                 html += '<tr>';
-                html += `<td class="rank-cell">#${player.ranking}</td>`;
+                html += `<td class="rank-cell">${player.ranking}</td>`;
                 html += `<td class="name-cell"><a href="${playerUrl}">${escapeHtml(player.name)}</a></td>`;
                 html += `<td class="rating-cell">${player.current_rating !== null && player.current_rating !== undefined ? player.current_rating : 'N/A'}</td>`;
                 html += `<td class="date-cell">${formatDate(player.last_match_date)}</td>`;
@@ -283,10 +331,13 @@
             });
 
             // Add older players
+            if (olderPlayers.length > 0) {
+                html += `<tr class="divider"><td colspan="4">Not ranked<small>${olderPlayers.length.toLocaleString('en-US')} players with no round robin in the last year</small></td></tr>`;
+            }
             olderPlayers.forEach(player => {
                 const playerUrl = `/stats/player/${encodeURIComponent(player.name)}`;
-                html += '<tr>';
-                html += '<td class="rank-cell">-</td>';
+                html += '<tr class="unranked">';
+                html += '<td class="rank-cell">–</td>';
                 html += `<td class="name-cell"><a href="${playerUrl}">${escapeHtml(player.name)}</a></td>`;
                 html += `<td class="rating-cell">${player.current_rating !== null && player.current_rating !== undefined ? player.current_rating : 'N/A'}</td>`;
                 html += `<td class="date-cell">${formatDate(player.last_match_date)}</td>`;
@@ -307,7 +358,8 @@
 
         // Search functionality
         document.getElementById('playerSearch').addEventListener('input', (e) => {
-            const searchTerm = e.target.value.toLowerCase();
+            const searchTerm = e.target.value.trim().toLowerCase();
+            document.getElementById('main').classList.toggle('is-searching', searchTerm !== '');
             const filtered = allPlayers.filter(player =>
                 player.name.toLowerCase().includes(searchTerm)
             );

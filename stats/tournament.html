@@ -93,28 +93,36 @@
 
             let html = '';
 
-            // Tournament header
-            html += '<header>';
-            html += `<h1>Round Robin: ${formatDate(tournament.date)}</h1>`;
-            html += '<div class="tournament-info">';
-            html += `<div class="info-item"><span class="info-label">Date</span><span class="info-value">${formatDate(tournament.date)}</span></div>`;
-            if (tournament.source_url) {
-                html += `<div class="info-item"><span class="info-label">Source</span><span class="info-value"><a href="${escapeHtml(tournament.source_url)}" target="_blank" rel="noopener" style="color: #8f4723;">View Result</a></span></div>`;
-            }
-            html += `<div class="info-item"><span class="info-label">Groups</span><span class="info-value">${groups.length}</span></div>`;
+            // Heading, headline numbers, then the way around the page
             const totalPlayers = groups.reduce((sum, g) => sum + (g.players?.length || 0), 0);
             // 0-0 means the match was not played
             const totalMatches = groups.reduce((sum, g) => sum + (g.matches || []).filter(m => m.player1_score || m.player2_score).length, 0);
-            html += `<div class="info-item"><span class="info-label">Total Players</span><span class="info-value">${totalPlayers}</span></div>`;
-            html += `<div class="info-item"><span class="info-label">Total Matches</span><span class="info-value">${totalMatches}</span></div>`;
+            html += '<header>';
+            const weekday = new Date(tournament.date.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+            html += `<p class="eyebrow">${weekday} round robin</p>`;
+            html += `<h1>${formatDate(tournament.date)}</h1>`;
+            html += '<div class="scoreboard cols-3">';
+            html += `<div class="stat-card"><div class="value">${groups.length}</div><div class="label">Groups</div></div>`;
+            html += `<div class="stat-card"><div class="value">${totalPlayers}</div><div class="label">Players</div></div>`;
+            html += `<div class="stat-card"><div class="value">${totalMatches}</div><div class="label">Matches</div></div>`;
+            html += '</div>';
+            html += '<div class="night-tools">';
+            html += '<ul class="group-nav"><li class="label">Group</li>';
+            groups.forEach(group => {
+                html += `<li><a href="#group-${group.group_number}" aria-label="Group ${group.group_number}">${group.group_number}</a></li>`;
+            });
+            html += '</ul>';
+            if (tournament.source_url) {
+                html += `<a class="btn" href="${escapeHtml(tournament.source_url)}" target="_blank" rel="noopener">View original result</a>`;
+            }
             html += '</div>';
             html += '</header>';
 
             // Groups
             html += '<div class="groups-container">';
             groups.forEach(group => {
-                html += '<div class="group-card">';
-                html += `<div class="group-header">Group #${group.group_number}</div>`;
+                html += `<div class="group-card" id="group-${group.group_number}">`;
+                html += `<h2 class="group-header"><b>Group ${group.group_number}</b><small>${(group.players || []).length} players</small></h2>`;
                 html += '<div class="group-content">';
 
                 if (group.players && group.players.length > 0) {
@@ -168,16 +176,16 @@
                     html += '<tr>';
                     html += '<th class="number-col">#</th>';
                     html += '<th class="name-col">Name</th>';
-                    html += '<th class="rating-col">Rating<br>Pre</th>';
-                    html += '<th class="rating-col">Rating<br>Post</th>';
+                    html += '<th class="rating-col">Before</th>';
+                    html += '<th class="rating-col">After</th>';
 
                     // Opponent columns
                     players.forEach((_, idx) => {
-                        html += `<th class="opponent-col">${idx + 1}</th>`;
+                        html += `<th class="opponent-col">v ${idx + 1}</th>`;
                     });
 
-                    html += '<th class="stats-col">Matches<br>Won</th>';
-                    html += '<th class="stats-col">Games<br>Won</th>';
+                    html += '<th class="stats-col">Matches<br>won</th>';
+                    html += '<th class="stats-col">Games<br>won</th>';
 
                     html += '</tr>';
                     html += '</thead>';
@@ -197,28 +205,34 @@
                         html += `<td class="rating-cell">${player.rating_pre !== null && player.rating_pre !== undefined ? player.rating_pre : '—'}</td>`;
 
                         // Rating Post
-                        html += `<td class="rating-cell">${player.rating_post !== null && player.rating_post !== undefined ? player.rating_post : '—'}</td>`;
+                        const hasBoth = player.rating_pre !== null && player.rating_pre !== undefined && player.rating_post !== null && player.rating_post !== undefined;
+                        const change = hasBoth ? player.rating_post - player.rating_pre : null;
+                        const changeHtml = change === null ? ''
+                            : change > 0 ? `<span class="change up">+${change}</span>`
+                            : change < 0 ? `<span class="change down">−${Math.abs(change)}</span>`
+                            : '<span class="change flat">0</span>';
+                        html += `<td class="rating-cell">${player.rating_post !== null && player.rating_post !== undefined ? player.rating_post : '—'}${changeHtml}</td>`;
 
                         // Games Won/Lost against each opponent
                         players.forEach((opponent, j) => {
                             if (i === j) {
-                                html += '<td>+</td>';
+                                html += '<td class="self"></td>';
                             } else {
                                 const gameData = gamesMatrix[i][j];
                                 if (gameData) {
                                     const scoreClass = gameData.p1 > gameData.p2 ? 'win' : gameData.p1 < gameData.p2 ? 'loss' : '';
-                                    html += `<td class="game-score ${scoreClass}">${gameData.p1}<br>${gameData.p2}</td>`;
+                                    html += `<td class="game-score ${scoreClass}">${gameData.p1}–${gameData.p2}</td>`;
                                 } else {
-                                    html += '<td>—</td>';
+                                    html += '<td class="unplayed">—</td>';
                                 }
                             }
                         });
 
                         // Matches Won
-                        html += `<td>${player.matches_won || 0}</td>`;
+                        html += `<td class="total">${player.matches_won || 0}</td>`;
 
                         // Games Won
-                        html += `<td>${player.games_won || 0}</td>`;
+                        html += `<td class="total">${player.games_won || 0}</td>`;
 
                         html += '</tr>';
                     });
