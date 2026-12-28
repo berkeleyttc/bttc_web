@@ -21,8 +21,3 @@
   from = "/stats/tournament/*"
   to = "/stats/tournament.html"
   status = 200
-
-[[redirects]]
-  from = "/stats/tournaments"
-  to = "/stats/tournaments.html"
-  status = 200

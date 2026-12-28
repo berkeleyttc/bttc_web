@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tournament Details - BTTC Round Robin</title>
+    <title>Round Robin Results - Berkeley Table Tennis</title>
         <style>
         * {
             margin: 0;
@@ -328,14 +328,13 @@
         <div class="container">
             <a href="/">Club Home</a>
             <a href="/stats/">Players</a>
-            <a href="/stats/tournaments" class="active">Tournaments</a>
         </div>
     </nav>
 
     <div class="container">
-        <a href="/stats/tournaments" class="back-link">← Back to Tournaments</a>
+        <a href="/results.html" class="back-link">← Back to Results</a>
 
-        <div id="loading" class="loading">Loading tournament details...</div>
+        <div id="loading" class="loading">Loading round robin results...</div>
         <div id="error" class="error" style="display: none;"></div>
         <div id="tournamentContent" style="display: none;"></div>
     </div>
@@ -393,15 +392,16 @@
 
             // Tournament header
             html += '<header>';
-            html += `<h1>Tournament: ${formatDate(tournament.date)}</h1>`;
+            html += `<h1>Round Robin: ${formatDate(tournament.date)}</h1>`;
             html += '<div class="tournament-info">';
             html += `<div class="info-item"><span class="info-label">Date</span><span class="info-value">${formatDate(tournament.date)}</span></div>`;
             if (tournament.source_url) {
-                html += `<div class="info-item"><span class="info-label">Source</span><span class="info-value"><a href="${escapeHtml(tournament.source_url)}" target="_blank" rel="noopener" style="color: #607890;">View PDF</a></span></div>`;
+                html += `<div class="info-item"><span class="info-label">Source</span><span class="info-value"><a href="${escapeHtml(tournament.source_url)}" target="_blank" rel="noopener" style="color: #607890;">View Result</a></span></div>`;
             }
             html += `<div class="info-item"><span class="info-label">Groups</span><span class="info-value">${groups.length}</span></div>`;
             const totalPlayers = groups.reduce((sum, g) => sum + (g.players?.length || 0), 0);
-            const totalMatches = groups.reduce((sum, g) => sum + (g.matches?.length || 0), 0);
+            // 0-0 means the match was not played
+            const totalMatches = groups.reduce((sum, g) => sum + (g.matches || []).filter(m => m.player1_score || m.player2_score).length, 0);
             html += `<div class="info-item"><span class="info-label">Total Players</span><span class="info-value">${totalPlayers}</span></div>`;
             html += `<div class="info-item"><span class="info-label">Total Matches</span><span class="info-value">${totalMatches}</span></div>`;
             html += '</div>';
@@ -446,6 +446,8 @@
                         if (p1Idx !== undefined && p2Idx !== undefined) {
                             const p1Score = match.player1_score || 0;
                             const p2Score = match.player2_score || 0;
+                            // 0-0 means not played, so the cell keeps its dash
+                            if (!p1Score && !p2Score) return;
 
                             // Store game scores (p1 vs p2)
                             gamesMatrix[p1Idx][p2Idx] = { p1: p1Score, p2: p2Score };
@@ -501,7 +503,7 @@
                             } else {
                                 const gameData = gamesMatrix[i][j];
                                 if (gameData) {
-                                    const scoreClass = gameData.p1 > gameData.p2 ? 'win' : 'loss';
+                                    const scoreClass = gameData.p1 > gameData.p2 ? 'win' : gameData.p1 < gameData.p2 ? 'loss' : '';
                                     html += `<td class="game-score ${scoreClass}">${gameData.p1}<br>${gameData.p2}</td>`;
                                 } else {
                                     html += '<td>—</td>';

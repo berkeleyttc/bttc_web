@@ -820,7 +820,6 @@
         <div class="container">
             <a href="/">Club Home</a>
             <a href="/stats/">Players</a>
-            <a href="/stats/tournaments">Tournaments</a>
         </div>
     </nav>
 
@@ -1590,7 +1589,7 @@
 
                 // Determine winner
                 let resultClass = '';
-                let resultText = 'Draw';
+                let resultText = (playerScore || opponentScore) ? 'Draw' : 'Not played';
                 if (match.winner_name === playerName) {
                     resultClass = 'win';
                     resultText = 'Win';
@@ -1632,7 +1631,7 @@
                         <td>${dateCell}</td>
                         <td>${escapeHtml(playerName)}</td>
                         <td>${playerRatingStr}</td>
-                        <td>${playerScore || 0}-${opponentScore || 0}</td>
+                        <td>${(playerScore || opponentScore) ? `${playerScore || 0}-${opponentScore || 0}` : '—'}</td>
                         <td>${opponentRatingStr}</td>
                         <td>${createPlayerLink(opponentName)}</td>
                         <td class="${resultClass}">${resultText}</td>
@@ -2069,9 +2068,9 @@
                     <div class="stat-card">
                         <div class="value">${(stats.ranking !== null && stats.ranking !== undefined) ? `#${stats.ranking}` : 'N/A'}</div>
                         <div class="label">Rank</div>
-                        ${(stats.players_better_than !== null && stats.players_better_than !== undefined && stats.total_players !== null && stats.total_players !== undefined && stats.total_players > 0) ? `
+                        ${(stats.ranking && stats.total_players > 0) ? `
                             <div class="sub-info" style="margin-top: 8px; font-size: 0.95em; color: #666;">
-                                Top ${(100 - ((stats.players_better_than / stats.total_players) * 100)).toFixed(2)}%
+                                Top ${Math.ceil((stats.ranking / stats.total_players) * 100)}%
                             </div>
                         ` : ''}
                     </div>
@@ -2485,7 +2484,7 @@
 
                 // Add tournament link above the table (not part of the table)
                 if (firstMatch.tournament_id) {
-                    html += `<div style="margin-top: 20px; margin-bottom: 10px;"><a href="/stats/tournament/${firstMatch.tournament_id}" style="color: #607890; text-decoration: none; font-weight: 600; font-size: 1.1em;">View Tournament</a></div>`;
+                    html += `<div style="margin-top: 20px; margin-bottom: 10px;"><a href="/stats/tournament/${firstMatch.tournament_id}" style="color: #607890; text-decoration: none; font-weight: 600; font-size: 1.1em;">View Round Robin</a></div>`;
                 }
 
                 // Table for this tournament group
@@ -2516,7 +2515,7 @@
                     }
 
                     let resultClass = '';
-                    let resultText = 'Draw';
+                    let resultText = (playerScore || opponentScore) ? 'Draw' : 'Not played';
                     if (isWin) {
                         resultClass = 'win';
                         resultText = 'Win';
@@ -2558,7 +2557,7 @@
                             <td>${dateCell}</td>
                             <td>${createPlayerLink(opponent)}</td>
                             <td>${opponentRatingStr}</td>
-                            <td>${playerScore}-${opponentScore}</td>
+                            <td>${(playerScore || opponentScore) ? `${playerScore}-${opponentScore}` : '—'}</td>
                             <td class="${resultClass}">${resultText}</td>
                         </tr>
                     `;
