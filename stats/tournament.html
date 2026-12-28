@@ -350,7 +350,7 @@
         async function loadTournamentDetails() {
             try {
                 if (!/^\d+$/.test(tournamentId)) {
-                    throw new Error('Tournament not found');
+                    throw new Error('Round robin not found');
                 }
                 const data = await getStats(`/tournament/${tournamentId}`);
 

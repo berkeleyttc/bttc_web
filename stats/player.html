@@ -873,12 +873,12 @@
             <div class="matches-table section-anchor" id="matches">
                 <h2>Recent Matches</h2>
                 <div class="tournament-selector">
-                    <label for="tournamentSelect" style="margin-right: 10px;">Tournament:</label>
+                    <label for="tournamentSelect" style="margin-right: 10px;">Round Robin:</label>
                     <div class="searchable-dropdown" id="tournamentDropdown">
                         <input type="text"
                                id="tournamentSelect"
                                class="searchable-dropdown-input"
-                               placeholder="-- Loading tournaments --"
+                               placeholder="-- Loading round robins --"
                                autocomplete="off">
                         <div class="searchable-dropdown-list" id="tournamentDropdownList"></div>
                     </div>
@@ -907,7 +907,7 @@
             </div>
 
             <div class="chart-container section-anchor" id="calendar" style="margin-top: 30px;">
-                <h2>Tournament Attendance Calendar</h2>
+                <h2>Round Robin Attendance Calendar</h2>
                 <div id="tournamentCalendar"></div>
             </div>
         </div>
@@ -1100,7 +1100,7 @@
             window.allTournaments = tournaments || [];
 
             if (!tournaments || tournaments.length === 0) {
-                input.placeholder = 'No tournaments available';
+                input.placeholder = 'No round robins available';
                 return;
             }
 
@@ -1115,7 +1115,7 @@
                 loadMatches(1);
             } else {
                 // No tournaments available
-                input.placeholder = 'No tournaments available';
+                input.placeholder = 'No round robins available';
             }
 
             // Add event listeners if not already added
@@ -1280,7 +1280,7 @@
             if (filtered.length === 0) {
                 const noResults = document.createElement('div');
                 noResults.className = 'searchable-dropdown-item no-results';
-                noResults.textContent = 'No tournaments found';
+                noResults.textContent = 'No round robins found';
                 dropdownList.appendChild(noResults);
             } else {
                 // Add filtered tournaments
@@ -2086,7 +2086,7 @@
                 <div class="stats-row row-2">
                     <div class="stat-card">
                         <div class="value">${stats.total_tournaments || 0}</div>
-                        <div class="label">Total Tournaments Attended</div>
+                        <div class="label">Total Round Robins Attended</div>
                     </div>
                     <div class="stat-card wins">
                         <div class="value">${stats.wins || 0}</div>
@@ -2587,7 +2587,7 @@
             const calendarDiv = document.getElementById('tournamentCalendar');
 
             if (!tournaments || tournaments.length === 0) {
-                calendarDiv.innerHTML = '<div class="no-data">No tournament data available</div>';
+                calendarDiv.innerHTML = '<div class="no-data">No round robin data available</div>';
                 return;
             }
 
@@ -2632,7 +2632,7 @@
                 : allTournaments.filter(t => t.year >= firstAttendedYear);
 
             if (filteredTournaments.length === 0) {
-                calendarDiv.innerHTML = '<div class="no-data">No tournament data available</div>';
+                calendarDiv.innerHTML = '<div class="no-data">No round robin data available</div>';
                 return;
             }
 
