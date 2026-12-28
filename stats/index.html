@@ -40,18 +40,33 @@
             <input type="search" id="playerSearch" placeholder="Find a player by name" aria-label="Find a player by name" autocomplete="off">
         </div>
 
-        <div class="rank-intro" id="rankIntro">
-            <div class="chart-container" id="ratingDistributionChart" style="display: none;">
-                <h2>Where the club sits <span class="aside">active players by rating</span></h2>
-                <div class="chart-wrapper">
-                    <canvas id="distributionChart"></canvas>
-                </div>
-            </div>
+        <div class="tabs" role="tablist" aria-label="Player lists">
+            <button type="button" role="tab" id="tabRankings" aria-controls="rankingsPanel" aria-selected="true">Rankings</button>
+            <button type="button" role="tab" id="tabImproved" aria-controls="mostImproved" aria-selected="false" tabindex="-1">Most Improved</button>
         </div>
 
-        <div id="loading" class="loading">Loading players...</div>
-        <div id="error" class="error" style="display: none;"></div>
-        <div id="playersListContainer" class="players-list-container" style="display: none;"></div>
+        <div role="tabpanel" id="rankingsPanel" aria-labelledby="tabRankings">
+            <div class="rank-intro" id="rankIntro">
+                <div class="chart-container" id="ratingDistributionChart" style="display: none;">
+                    <h2>Where the club sits <span class="aside">active players by rating</span></h2>
+                    <div class="chart-wrapper">
+                        <canvas id="distributionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div id="loading" class="loading">Loading players...</div>
+            <div id="error" class="error" style="display: none;"></div>
+            <div id="playersListContainer" class="players-list-container" style="display: none;"></div>
+        </div>
+
+        <div role="tabpanel" id="mostImproved" class="improved" aria-labelledby="tabImproved" hidden>
+            <div class="timeline-selector" role="group" aria-label="Period">
+                <button type="button" class="timeline-btn active" data-period="30d" aria-pressed="true">30 days</button>
+                <button type="button" class="timeline-btn" data-period="90d" aria-pressed="false">90 days</button>
+                <button type="button" class="timeline-btn" data-period="year" aria-pressed="false">This year</button>
+            </div>
+            <div id="improvedBoard"></div>
+        </div>
         </div>
     </div>
 
@@ -209,6 +224,89 @@
             });
         }
 
+        const IMPROVED_PERIODS = { '30d': 'in the last 30 days', '90d': 'in the last 90 days', 'year': 'this year' };
+        let improvedPeriod = '30d';
+        let improvedRequested = false;
+
+        /** Shows one of the two tabs. Most Improved is loaded the first time it is opened. */
+        function showTab(improved) {
+            for (const [tabId, panelId, selected] of [
+                ['tabRankings', 'rankingsPanel', !improved], ['tabImproved', 'mostImproved', improved]]) {
+                const tab = document.getElementById(tabId);
+                tab.setAttribute('aria-selected', selected);
+                tab.tabIndex = selected ? 0 : -1;
+                document.getElementById(panelId).hidden = !selected;
+            }
+            if (improved && !improvedRequested) loadMostImproved(improvedPeriod);
+            if (!improved) resizeChart();
+            updateAddress();
+        }
+
+        /** Keeps the tab and period in the address, for sharing and for coming back from a profile */
+        function updateAddress() {
+            const improved = !document.getElementById('mostImproved').hidden;
+            const period = improvedPeriod === '30d' ? '' : `&period=${improvedPeriod}`;
+            history.replaceState(null, '', window.location.pathname + (improved ? `?tab=improved${period}` : ''));
+        }
+
+        /** A chart made or resized while hidden can stay 0 pixels wide */
+        function resizeChart() {
+            if (distributionChart) distributionChart.resize();
+        }
+
+        // Separate from the rankings, so that either can fail without the other
+        async function loadMostImproved(period) {
+            improvedPeriod = period;
+            improvedRequested = true;
+            document.querySelectorAll('#mostImproved .timeline-btn').forEach(button => {
+                const selected = button.dataset.period === period;
+                button.classList.toggle('active', selected);
+                button.setAttribute('aria-pressed', selected);
+            });
+            const board = document.getElementById('improvedBoard');
+            board.style.minHeight = `${board.offsetHeight}px`;  // so the page does not jump while loading
+            board.innerHTML = '<div class="loading">Loading most improved players...</div>';
+            sectionError('mostImproved', null);
+
+            let data = null, message = null;
+            try {
+                data = await getStats(`/most-improved?period=${period}`);
+            } catch (error) {
+                message = error.message;
+            }
+            if (period !== improvedPeriod) return;  // another period was chosen meanwhile
+            board.style.minHeight = '';
+            board.innerHTML = data ? mostImprovedHtml(data) : '';
+            sectionError('mostImproved', message);
+            if (message) improvedRequested = false;  // opening the tab again tries again
+        }
+
+        function mostImprovedHtml(data) {
+            const rule = `<p class="improved-rule">Rating points gained at round robins ${IMPROVED_PERIODS[data.period]}. At least ${data.min_nights} nights are needed, and a new player's first 5 nights do not count.</p>`;
+            if (data.players.length === 0) {
+                return `${rule}<div class="no-data">No one has enough rated nights with a gain in this period yet.</div>`;
+            }
+            const rows = data.players.map(player => `
+                <tr>
+                    <td class="rank-cell">${player.rank}</td>
+                    <td class="name-cell"><a href="/stats/player/${encodeURIComponent(player.name)}">${escapeHtml(player.name)}</a></td>
+                    <td class="gain-cell">+${player.gain}</td>
+                    <td class="rating-cell">${player.now}</td>
+                    <td class="nights-cell">${player.nights}</td>
+                </tr>`).join('');
+            return `${rule}
+                <table class="players-list">
+                    <thead><tr>
+                        <th class="rank-cell">Rank</th>
+                        <th class="name-cell">Player</th>
+                        <th class="gain-cell">Gain</th>
+                        <th class="rating-cell">Now</th>
+                        <th class="nights-cell">Nights</th>
+                    </tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>`;
+        }
+
         function updateStats(playerCount, totalTournaments) {
             const statsGrid = document.getElementById('statsGrid');
             const ranked = allPlayers.filter(p => p.ranking !== null && p.ranking !== undefined).length;
@@ -347,10 +445,32 @@
             );
             // displayPlayers will sort by ranking automatically
             displayPlayers(filtered);
+            resizeChart();
+        });
+
+        document.querySelectorAll('#mostImproved .timeline-btn').forEach(button =>
+            button.addEventListener('click', () => {
+                loadMostImproved(button.dataset.period);
+                updateAddress();
+            }));
+
+        const tabs = [document.getElementById('tabRankings'), document.getElementById('tabImproved')];
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => showTab(index === 1));
+            tab.addEventListener('keydown', (e) => {
+                const target = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 }[e.key];
+                if (target === undefined) return;
+                e.preventDefault();
+                showTab(target === 1);
+                tabs[target].focus();
+            });
         });
 
         // Load on page load
         loadPlayers();
+        const address = new URLSearchParams(window.location.search);
+        if (Object.hasOwn(IMPROVED_PERIODS, address.get('period'))) improvedPeriod = address.get('period');
+        if (address.get('tab') === 'improved') showTab(true);
     </script>
 </body>
 </html>

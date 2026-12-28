@@ -67,6 +67,9 @@
 .stats .timeline-btn:first-child { border-left: 0; }
 .stats .timeline-btn:hover { background: var(--table-tint); }
 .stats .timeline-btn.active { background: var(--table); color: #fff; }
+/* Inside the button, because the joined control cuts off anything outside it */
+.stats .timeline-btn:focus-visible { outline-offset: -5px; }
+.stats .timeline-btn.active:focus-visible { outline-color: #fff !important; }
 .stats .delta { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 10px; font: bold 13px/20px helvetica, arial, sans-serif; vertical-align: middle; }
 .stats .delta.up { background: var(--win-tint); color: var(--win); }
 .stats .delta.down { background: var(--loss-tint); color: var(--loss); }
@@ -122,11 +125,28 @@
 .stats .search-box { margin: 16px 0 0; }
 .stats .search-box input { width: 100%; height: 48px; padding: 0 14px; font-size: 17px; border: 2px solid var(--table); border-radius: 6px; background: #fff; }
 .stats .search-box input::placeholder { color: var(--muted); opacity: 1; }
-.stats .rank-intro { margin-top: 26px; }
-.stats.is-searching .rank-intro { display: none; }
+/* Tabs: text on a line, unlike the boxed period buttons below them */
+.stats .tabs { display: flex; gap: 4px; margin-top: 22px; border-bottom: 1px solid var(--line); }
+.stats .tabs button { margin-bottom: -1px; padding: 10px 16px 7px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--table); font: bold 22px/1.2 var(--narrow); white-space: nowrap; cursor: pointer; }
+.stats .tabs button:hover { color: var(--table-deep); border-bottom-color: var(--line); }
+.stats .tabs button[aria-selected="true"] { color: #444; border-bottom-color: var(--ball); }
+.stats .tabs button:focus-visible { outline-offset: -3px; }
+.stats [role="tabpanel"] { margin-top: 20px; }
+.stats [role="tabpanel"][hidden] { display: none; }
+/* While searching, only the matching players are shown, whichever tab is open */
+.stats.is-searching .tabs,
+.stats.is-searching .rank-intro,
+.stats.is-searching #mostImproved { display: none; }
+.stats.is-searching #rankingsPanel { display: block; }
 .stats .rank-intro h2 { margin-top: 0; }
 .stats .rank-intro .chart-container { margin-top: 0; padding-top: 0; border-top: 0; min-width: 0; }
 .stats .rank-intro .chart-wrapper { height: 340px; }
+.stats .improved .timeline-selector { margin-bottom: 12px; }
+.stats .improved-rule { max-width: none; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+.stats .improved .gain-cell,
+.stats .improved .nights-cell { width: 80px; text-align: right; }
+.stats .improved td.gain-cell { font: bold 19px/1 var(--narrow); font-variant-numeric: tabular-nums; color: var(--win); }
+.stats .improved td.nights-cell { font-variant-numeric: tabular-nums; color: var(--muted); }
 .stats .players-list-container { margin-top: 26px; }
 .stats .players-list .rank-cell { width: 64px; text-align: center; font: bold 17px/1 var(--narrow); color: var(--table-deep); }
 .stats .players-list th.rank-cell { font: bold 11px/1.3 helvetica, arial, sans-serif; color: #444; }
@@ -272,6 +292,10 @@
     .stats .players-list .rank-cell { width: 44px; }
     .stats .players-list .rating-cell { width: 58px; }
     .stats .players-list .date-cell { width: 92px; font-size: 12px; }
+    .stats .tabs { gap: 0; margin-top: 18px; }
+    .stats .tabs button { flex: 1; min-height: 44px; padding: 10px 6px 7px; font-size: 19px; }
+    .stats .improved .gain-cell { width: 54px; }
+    .stats .improved .nights-cell { width: 50px; }
     .stats .band { grid-template-columns: 1fr auto; gap: 4px 10px; }
     .stats .band-track { grid-column: 1 / -1; grid-row: 2; }
     .stats .searchable-dropdown { flex: 1 1 100%; min-width: 0; }

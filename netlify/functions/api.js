@@ -50,6 +50,7 @@ const PUBLIC_ROUTES = {
 const STATS_ROUTES = {
   '/stats/players': [],
   '/stats/rating-distribution': [],
+  '/stats/most-improved': ['period'],
   '/stats/player/:name/rating-history': [],
   '/stats/player/:name/match-stats': ['days_back'],
   '/stats/player/:name/top-rated-win': [],
