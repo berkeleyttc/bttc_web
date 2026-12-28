@@ -360,3 +360,29 @@ describe('which draw drafts the lease banner calls unsaved work', () => {
     assert.equal(drawDraftHasWork(null, false, null), false);
   });
 });
+
+describe('a browser that keeps nothing', () => {
+  it('says the draft was not kept, and does not throw', () => {
+    const storage = hostileStorage();
+    const groups = { 1: { '1_2': { a: '3', b: '0' } } };
+    assert.equal(writeDraft(storage, EVENT, groups), false);
+    assert.equal(writeDraw(storage, EVENT, { groups: [[1, 2]] }), false);
+    assert.doesNotThrow(() => clearDraw(storage, EVENT));
+    assert.doesNotThrow(() => writeDraft(storage, EVENT, {}));
+  });
+});
+
+describe('a stored draft with its parts missing', () => {
+  it('a score draft with no groups restores no scores', () => {
+    const storage = fakeStorage({ [draftKey(EVENT)]: JSON.stringify({ v: DRAFT_VERSION, groups: null }) });
+    assert.deepEqual(readDraft(storage, EVENT), { scores: {}, seats: {}, saved: {} });
+  });
+
+  it('a draw written without groups comes back as a draft that is not live', () => {
+    const storage = fakeStorage();
+    assert.equal(writeDraw(storage, EVENT, { spec: '6³' }), true);
+    const back = readDraw(storage, EVENT);
+    assert.deepEqual(back.groups, []);
+    assert.equal(drawDraftIsLive(back, false), false);
+  });
+});

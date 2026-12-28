@@ -82,3 +82,11 @@ describe('the roster moved under the desk', () => {
     assert.deepEqual(observeRoster(s, { holder: null }), s);
   });
 });
+
+describe('a poll that knows no roster at all', () => {
+  it('starts no comparison from it', () => {
+    const s = observeRoster(afterRosterRead(60), { roster_count: 60 });
+    assert.deepEqual(s, { count: 60, updatedAt: null, seenAt: null });
+    assert.equal(rosterDrift(s, 60), null);
+  });
+});

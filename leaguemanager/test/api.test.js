@@ -830,3 +830,40 @@ describe('re-reading the evening after a save that worked', () => {
     assert.doesNotMatch(note, /not saved/i);
   });
 });
+
+describe('the optional halves of the client', () => {
+  it('will not be built without a fetch, rather than fail at the first call', () => {
+    assert.throws(() => createClient({ getToken: () => TOKEN, getSessionId: () => SESSION_ID }),
+      /needs a fetch/);
+  });
+
+  it('asks for the evening, the lock and the preview with no event before one is known', async () => {
+    const { calls, client } = harness();
+    await client.getSession(null);
+    await client.getLock(null);
+    await client.getLock(9);
+    await client.previewResultsPage(null);
+    await client.previewResultsPage(9);
+    assert.deepEqual(calls.map((c) => c.url.replace('/.netlify/functions/api', '')),
+      ['/rr/session', '/rr/lock', '/rr/lock?event_id=9', '/rr/publish/preview', '/rr/publish/preview?event_id=9']);
+  });
+
+  it('describes the release with an empty login once the login has expired', () => {
+    // The page is leaving, so there is nobody to ask: the server refuses it, and takeover
+    // recovers the lease. A header reading "null" would look like a token.
+    const client = createClient({
+      fetchImpl: async () => assert.fail('it only describes the call'),
+      baseUrl: '/api', getToken: () => null, getSessionId: () => SESSION_ID,
+    });
+    const release = client._describeRelease(9);
+    assert.equal(release.url, '/api/rr/lock/release');
+    assert.equal(release.headers[AUTH_HEADER], '');
+    assert.deepEqual(JSON.parse(release.body), { event_id: 9, session_id: SESSION_ID });
+  });
+
+  it('shows an error the server gave no detail for by its message', () => {
+    const err = new ApiError({ status: 418, code: null, detail: null });
+    assert.ok(err.message);
+    assert.equal(errorOf(err).text, err.message);
+  });
+});

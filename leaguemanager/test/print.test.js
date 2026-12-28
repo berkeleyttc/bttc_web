@@ -379,3 +379,19 @@ describe('the roster lines — docs/10 2.1, spaces included', () => {
     ]);
   });
 });
+
+describe('the maps when the club puts out fewer tables than the hall holds', () => {
+  it('prints every table nobody plays on as open on the wall map', () => {
+    const flat = floorMapColumns([2, 2], 6).flatMap((c) => c.tables);
+    assert.equal(flat.length, 20);
+    assert.deepEqual(flat.filter((t) => t.label !== 'open').map((t) => t.index)
+      .sort((a, b) => a - b), [0, 1, 2, 3]);
+    assert.ok(flat.filter((t) => t.label === 'open').every((t) => !t.long && !t.shared));
+  });
+
+  it('marks no table as mine for a group that has none', () => {
+    const flat = miniMapForGroup(7, [2, 2]).flatMap((r) => r.tables);
+    assert.equal(flat.length, 20);
+    assert.ok(flat.every((t) => !t.mine));
+  });
+});

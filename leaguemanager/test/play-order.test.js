@@ -118,3 +118,9 @@ describe('AssignTableLabels', () => {
     assert.throws(() => assignTableLabels([0.25], 20), /unexpected table count/);
   });
 });
+
+describe('matchPairs — a size nobody plays', () => {
+  it('refuses a group with no printed order, rather than print an empty sheet', () => {
+    assert.throws(() => matchPairs(4), /no play order for a group of 4/);
+  });
+});

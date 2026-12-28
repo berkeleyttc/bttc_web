@@ -68,3 +68,22 @@ describe('the match columns', () => {
     assert.ok(a.games.every((g) => g === null));
   });
 });
+
+describe('what is missing or level', () => {
+  const played = (over) => [{ user_a: 10, user_b: 20, games_a: '1', games_b: '3', ...over }];
+
+  it('colours a level score as neither a win nor a loss', () => {
+    const [r] = resultRows(group, [standing(one, 1, {})], played({ games_a: 'D', games_b: 'D' }));
+    assert.deepEqual(r.games[0], { label: 'D-D', cls: '' });
+  });
+
+  it('shows no change for a match the server has not rated', () => {
+    const [r] = resultRows(group, [standing(one, 1, {})], played({ delta_a: null, delta_b: null }));
+    assert.equal(r.versus[0].label, '0.0');
+  });
+
+  it('leaves the rating of an unrated player empty', () => {
+    const [r] = resultRows(group, [standing(one, 1, { rating_at_draw: null })], []);
+    assert.equal(r.ratingPre, '');
+  });
+});

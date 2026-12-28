@@ -240,3 +240,14 @@ describe('the member list takes the ratings a session read knows', () => {
     ]);
   });
 });
+
+describe('a value that is not there', () => {
+  it('gives an empty form for no member, as for a new one', () => {
+    assert.deepEqual(editFormFor(null), blankForm());
+  });
+
+  it('is no problem as a rating: unrated, or unchanged', () => {
+    assert.equal(ratingProblem(null), null);
+    assert.equal(ratingProblem(undefined), null);
+  });
+});

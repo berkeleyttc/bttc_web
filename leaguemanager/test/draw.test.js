@@ -601,3 +601,66 @@ describe('resortGroup — the one order, after a hand-move too', () => {
     assert.deepEqual(order(p(1, 'Ames', 'A', 1400), p(2, 'Zed', 'Z', 1600)), [2, 1]);
   });
 });
+
+describe('a solution the state machine stops part-way through', () => {
+  it('refuses a share that no two groups can split', () => {
+    // A share is written with 3, 4 or 5 tables. The C# has no arm for 2 either.
+    const { pairs, error } = validateSpec('(6, 6)²', 12);
+    assert.equal(pairs, null);
+    assert.match(error, /“\(6,6\)²” is not a complete solution/);
+  });
+
+  it('says where, when the bad share is not the last group', () => {
+    const { pairs, error } = validateSpec('(6, 6)², 6³', 18);
+    assert.equal(pairs, null);
+    assert.match(error, /position 7 \(‘,’\)/);
+  });
+
+  it('gives up on a line longer than any solution', () => {
+    const { pairs, error } = validateSpec(Array(60).fill('6').join(', '), 360);
+    assert.equal(pairs, null);
+    assert.match(error, /Runaway condition/);
+  });
+});
+
+describe('quickTablesUsed — the symbols no curated solution mixes', () => {
+  it('counts a share, and a count written after a bar or a slash', () => {
+    assert.equal(quickTablesUsed('(6, 5)⁴, 6²'), 6);
+    assert.equal(quickTablesUsed('6/3, 6|2'), 5);
+    assert.equal(quickTablesUsed('6, 5'), 0, 'a player count is not a table count');
+  });
+});
+
+describe('the ends of the draw', () => {
+  const people = (n) => Array.from({ length: n }, (_, i) => ({
+    userId: i + 1, lastName: 'L' + i, firstName: 'F', rating: 2000 - i,
+  }));
+
+  it('has no draw for a roster no solution fits', () => {
+    assert.equal(draw(people(4), 20), null);
+  });
+
+  it('never offers a single group, so six players have no draw', () => {
+    // `TableDistribution.cs` drops a distribution of one: it divides by the groups less one.
+    assert.deepEqual(enumerateSolutions(6, 20), []);
+    assert.equal(draw(people(6), 20), null);
+    assert.ok(enumerateSolutions(10, 20).length > 0, 'two groups of five are the fewest');
+  });
+
+  it('has no draw for a typed solution that does not parse', () => {
+    assert.equal(draw(people(12), 20, 0, '6³, x'), null);
+  });
+
+  it('orders one last name by first name', () => {
+    const amy = nameKey('Lee', 'Amy', 9);
+    const sam = nameKey('Lee', 'Sam', 1);
+    assert.equal(compareNameKeys(amy, sam), -1);
+    assert.equal(compareNameKeys(sam, amy), 1);
+    assert.equal(compareNameKeys(nameKey('Ng', 'Amy', 1), sam), 1, 'the last name comes first');
+  });
+
+  it('promotes nobody when there are no groups yet', () => {
+    assert.deepEqual(promoteAllGroups([], people(2)).promoted, []);
+    assert.deepEqual(promoteAllGroups([], people(2)).groups, []);
+  });
+});

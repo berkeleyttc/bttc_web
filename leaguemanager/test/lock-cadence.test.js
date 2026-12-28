@@ -213,3 +213,11 @@ describe('a takeover request shows at once, not at the next poll', () => {
     assert.equal(takeoverReply({ granted: true, holder: me }, me).takeover_requested_by, null);
   });
 });
+
+describe('before the first lock reply', () => {
+  it('checks soon while a takeover is out or nothing is known yet', () => {
+    assert.equal(isContended(holding(), true), true);
+    assert.equal(isContended(null), true);
+    assert.equal(isContended(holding()), false);
+  });
+});

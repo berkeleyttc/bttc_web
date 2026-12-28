@@ -215,3 +215,25 @@ describe('the rules that deliberately do NOT ship', () => {
     assert.equal(matchesMember(M('a', 'b'), { kind: 'empty' }), false);
   });
 });
+
+describe('members and boxes with parts missing', () => {
+  it('a member with no name, id or phone is passed over, not a match', () => {
+    const hollow = { first_name: null, last_name: null, bttc_id: null, phone_number: null };
+    assert.equal(filterMembers([hollow, ...PEOPLE], 'marsh').total, 2);
+    assert.equal(filterMembers([hollow, ...PEOPLE], '104822').total, 1);
+    assert.equal(matchField(null, 'null'), false);
+    assert.equal(bare(null), '');
+  });
+
+  it('a box that was never typed in finds nobody and warns of nobody', () => {
+    assert.equal(parseQuery(undefined).kind, 'empty');
+    assert.deepEqual(possibleDuplicates(PEOPLE, undefined, 'Marsh'), []);
+    assert.deepEqual(possibleDuplicates([M('Bob', 'Nullson')], 'Bob', null), []);
+  });
+
+  it('stops listing duplicates at the cap', () => {
+    const crowd = Array.from({ length: 12 }, () => M('Bob', 'Marsh'));
+    assert.equal(possibleDuplicates(crowd, 'Bob', 'Marsh').length, 10);
+    assert.equal(possibleDuplicates(crowd, 'Bob', 'Marsh', 3).length, 3);
+  });
+});

@@ -596,3 +596,36 @@ describe('the cells of a saved group that were not submitted', () => {
     assert.equal(submitProblem({ '1_2': { a: '3', b: '' } }, saved, live), 'nothing entered yet');
   });
 });
+
+describe('the parts a payload can leave out', () => {
+  it('a box that is not there is not a score', () => {
+    assert.match(pairProblem(undefined, '3'), /one of 0 1 2 3 D/);
+    assert.match(pairProblem('3', null), /one of 0 1 2 3 D/);
+  });
+
+  it('compares a group with nothing typed at all', () => {
+    assert.equal(unsentNotice(undefined, { '1_2': { a: '3', b: '0' } }),
+      'Not submitted: 1 v 2 — saved 3–0, now blank.');
+  });
+
+  it('drops a stored draft for a group the draw never had', () => {
+    const now = { 1: { 1: 10, 2: 20 } };
+    const out = reseedDrafts({ draft: { 4: { '1_2': { a: '3', b: '0' } } }, saved: {}, was: {},
+      shadow: { 1: {} }, now });
+    assert.deepEqual(out.scores, { 1: {} });
+    assert.deepEqual(out.dropped, { 4: 1 });
+  });
+
+  it('files a score typed by the higher id under the lower one, with the games turned', () => {
+    // Seed 1 can have the higher id. The server stores the lower id first and sends it so.
+    const players = [{ user_id: 20 }, { user_id: 10 }];
+    const [row] = mergeLanded([], players,
+      [{ user_a: 20, user_b: 10, games_a: '3', games_b: '1' }],
+      [{ user_a: 10, user_b: 20, delta_a: -8, delta_b: 8 }]);
+    assert.deepEqual(row,
+      { user_a: 10, user_b: 20, games_a: '1', games_b: '3', delta_a: -8, delta_b: 8 });
+    const [same] = mergeLanded([], players,
+      [{ user_a: 10, user_b: 20, games_a: '1', games_b: '3' }], []);
+    assert.deepEqual([same.user_a, same.games_a, same.games_b, same.delta_a], [10, '1', '3', null]);
+  });
+});
