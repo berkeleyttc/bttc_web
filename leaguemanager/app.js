@@ -12,18 +12,17 @@
  * extended from three to seven.
  *
  * **This file copies `admin/shell.js`'s SHAPE and not its AUTH, and the difference is
- * not cosmetic.** `netlify/functions/admin-login.js` mints a random hex token that
- * **nothing anywhere verifies**, with hardcoded `admin`/`bttc2024` fallbacks, and
- * `shell.js` only ever checks its expiry client-side. `POST /rr/login` is HMAC-signed
- * with a Fly secret and verified on **every** request (ticket 13). `admin/` is not
+ * not cosmetic.** `netlify/functions/admin-login.js` signs a session with a Netlify
+ * secret, for one shared admin account, and the proxy checks it. `POST /rr/login` is signed
+ * with a Fly secret, for one named operator, and the API checks it on every `/rr/` route
+ * here (ticket 13). `admin/` is not
  * migrated (13 Q8, F16), so the site ships two login systems on one origin, and a
  * reader comparing the two files would otherwise assume one of them is wrong.
  *
- * What that login is NOT: access control. Ticket 13 Q2b and Q5 record a live
- * three-request bypass -- `token` stays writable through `PUT /player/{id}` and the
- * proxy allowlist permits it, so `db/search?role=director` -> `PUT` -> `login` yields
- * an operator session with no credential. The login, the role check and the HMAC are
- * **attribution**, and effective access control is F15.
+ * Ticket 13 Q2b and Q5 record a three-request bypass (F15): `db/search?role=director`,
+ * then `PUT /player/{id}` with a known `token`, then `login` gave an operator session with
+ * no credential. The proxy no longer passes on `db/search`, and passes on the `PUT` only
+ * after the API has accepted the caller's operator token.
  */
 const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
 

@@ -1,13 +1,12 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getWireErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, startRequest, postChange, getChangeError, readSchedule, serverNow, isRosterVisible, formatClubTime
 
-const { createApp, ref, computed, onMounted, watch } = Vue;
+const { createApp, ref, computed, onMounted, nextTick, watch } = Vue;
 
 
 const RegistrationStatus = {
   props: {
     isOpen: Boolean,
-    closingTime: String,
     nextOpening: String,
     devMode: Boolean,
     registrationClosed: Boolean  // If true, registration is manually closed
@@ -21,10 +20,9 @@ const RegistrationStatus = {
         🔴 Registration is CLOSED
       </div>
       <div class="status-details">
-        <span v-if="isOpen && !devMode">Closes {{ closingTime }}</span>
-        <span v-else-if="isOpen && devMode">Developer override active</span>
+        <span v-if="isOpen && devMode">Developer override active</span>
         <span v-else-if="registrationClosed">Registration is currently closed. Please review this month's schedule on our homepage.</span>
-        <span v-else>Next opening: {{ nextOpening }}</span>
+        <span v-else-if="!isOpen">Next opening: {{ nextOpening }}</span>
       </div>
     </div>
   `,
@@ -40,12 +38,19 @@ const CapacityBanner = {
     capacity: Object,
     lastUpdated: Number  // Timestamp in milliseconds, optional
   },
+  data: () => ({ now: Date.now() }),
+  mounted() {
+    // So that "Updated ... ago" keeps counting
+    this.clock = setInterval(() => { this.now = Date.now(); }, 10 * 1000);
+  },
+  beforeUnmount() {
+    clearInterval(this.clock);
+  },
   methods: {
     formatLastUpdated(timestamp) {
       if (!timestamp) return '';
       
-      const now = Date.now();
-      const age = now - timestamp;
+      const age = Math.max(this.now, timestamp) - timestamp;
       const seconds = Math.floor(age / 1000);
       const minutes = Math.floor(seconds / 60);
       const hours = Math.floor(minutes / 60);
@@ -112,9 +117,6 @@ const CapacityBanner = {
 
 const PHONE_HISTORY_KEY = 'bttc_phone_history';
 const MAX_HISTORY_ITEMS = 10;
-const EVENT_METADATA_CACHE_KEY = 'bttc_event_metadata';
-const EVENT_METADATA_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours (event date never changes)
-const ROSTER_CACHE_KEY = 'bttc_roster_cache'; // Same cache key as roster-vue.js
 const PHONE_COOKIE_KEY = 'bttc_signed_in_phone'; // Cookie key for storing signed-in phone number
 
 const getPhoneHistory = () => {
@@ -124,55 +126,6 @@ const getPhoneHistory = () => {
   } catch (err) {
     // localStorage unavailable or corrupted JSON, return empty array
     return [];
-  }
-};
-
-// Cache for event metadata (event_date, event_type)
-const getEventMetadataCache = () => {
-  try {
-    const cached = sessionStorage.getItem(EVENT_METADATA_CACHE_KEY);
-    if (!cached) return null;
-    
-    const { data, timestamp } = JSON.parse(cached);
-    const now = Date.now();
-    const age = now - timestamp;
-    
-    // Check if cache is still valid (24 hours TTL)
-    if (age < EVENT_METADATA_CACHE_TTL) {
-      return data;
-    }
-    
-    // Cache expired, remove it
-    sessionStorage.removeItem(EVENT_METADATA_CACHE_KEY);
-    return null;
-  } catch (err) {
-    return null;
-  }
-};
-
-const setEventMetadataCache = (eventDate, eventType) => {
-  try {
-    const cacheEntry = {
-      data: { eventDate, eventType },
-      timestamp: Date.now()
-    };
-    sessionStorage.setItem(EVENT_METADATA_CACHE_KEY, JSON.stringify(cacheEntry));
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
-  }
-};
-
-// `setRosterCache` used to live here. It had ZERO call sites and it was wrong: it wrote
-// `{roster, capacity}` and omitted `waitlist`, which roster.js:302 reads back out of the
-// same key -- so the first caller to wire it up would have rendered an empty waitlist.
-// Deleted rather than fixed, since nothing wants it. Ticket 28 Q2.
-
-// Clear roster cache to force fresh fetch (called after registration/unregistration)
-const clearRosterCache = () => {
-  try {
-    sessionStorage.removeItem(ROSTER_CACHE_KEY);
-  } catch (err) {
-    // sessionStorage unavailable, silently fail
   }
 };
 
@@ -232,8 +185,7 @@ const PlayerLookup = {
       
       const validation = validatePhone(cleanedInput);
       if (!validation.valid) {
-        phoneError.value = validation.message;
-        emit('lookup-error', validation.message);
+        phoneError.value = validation.message;  // Shown below the field
         return;
       }
       
@@ -276,7 +228,7 @@ const PlayerLookup = {
         collapsed.value = true;
         
         // Emit results to parent component
-        emit('player-found', data);
+        emit('player-found', data, phone);
         
       } catch (error) {
         // Error: Convert to user-friendly message and notify parent
@@ -337,13 +289,10 @@ const PlayerLookup = {
               collapsed.value = true;
               
               // Emit results to parent component
-              emit('player-found', data);
+              emit('player-found', data, cleanedInput);
               
             } catch (error) {
-              // On error, clear the cookie and show error
-              if (typeof deleteCookie !== 'undefined') {
-                deleteCookie(PHONE_COOKIE_KEY);
-              }
+              // Keep the saved number: the server failed, not the visitor
               const friendlyMessage = getErrorMessage(error, 'auto sign-in');
               emit('lookup-error', friendlyMessage);
             } finally {
@@ -380,7 +329,6 @@ const PlayerLookup = {
           href="#"
           class="lookup-toggle-link"
           @click.prevent="toggleCollapse"
-          aria-label="Expand search form"
         >
           🔍 Search Again
         </a>
@@ -413,6 +361,8 @@ const PlayerLookup = {
                   list="phone-history-list"
                   autocomplete="tel"
                   required 
+                  aria-describedby="phone-lookup-help"
+                  :aria-invalid="!!phoneError"
                   :disabled="isLookingUp"
                   @input="filterPhoneInput"
                 />
@@ -423,8 +373,8 @@ const PlayerLookup = {
                 </datalist>
                 <span v-if="isLookingUp" class="input-spinner"></span>
               </div>
-              <p v-if="phoneError" class="input-error-text">{{ phoneError }}</p>
-              <p v-else class="input-hint">Enter your 10-digit US phone number</p>
+              <p v-if="phoneError" id="phone-lookup-help" class="input-error-text" role="alert">{{ phoneError }}</p>
+              <p v-else id="phone-lookup-help" class="input-hint">Enter your 10-digit US phone number</p>
             </div>
             <button 
               type="submit" 
@@ -530,7 +480,6 @@ const PlayerList = {
     return {
       registerPlayer,
       unregisterPlayer,
-      capacityLastUpdated: props.capacityLastUpdated,  // Expose prop to template
       isEventOpen,
       canRegister,
       isPaymentConfirmed,
@@ -540,7 +489,7 @@ const PlayerList = {
   template: `
     <div v-if="players.length > 0" class="result">
       <div class="result-header">
-        <p class="success">Players Found</p>
+        <p class="success" role="status">Players Found</p>
         <p class="result-subtitle">Select an action below for each player</p>
       </div>
       <capacity-banner :capacity="capacity" :last-updated="capacityLastUpdated" />
@@ -580,6 +529,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn unregister-btn" 
               @click="unregisterPlayer(index)"
+              :aria-label="'Unregister: ' + player.first_name + ' ' + player.last_name"
             >
               Unregister
             </button>
@@ -606,6 +556,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn unregister-btn" 
               @click="unregisterPlayer(index)"
+              :aria-label="'Remove from Waitlist: ' + player.first_name + ' ' + player.last_name"
             >
               Remove from Waitlist
             </button>
@@ -627,6 +578,7 @@ const PlayerList = {
               type="button"
               class="confirm-btn" 
               @click="registerPlayer(index)"
+              :aria-label="(capacity.joinsWaitlist ? 'Join Waitlist: ' : 'Register: ') + player.first_name + ' ' + player.last_name"
             >
               {{ capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
             </button>
@@ -649,12 +601,14 @@ const RegistrationDialog = {
     capacity: Object, // Capacity info to determine if full
     successMessage: String,  // Success message to display inline
     errorMessage: String,    // Error message to display inline
-    onWaitlist: Boolean      // True when the success was a waitlist join (waitlisted players must not pay)
+    registeredStatus: String, // Status of the new registration. Only pending players are asked to pay
+    submitting: Boolean      // True while the registration is being sent
   },
   emits: ['close', 'confirm'],
   setup(props, { emit }) {
     // Waiver configuration - update filename here when waiver version changes
-    const WAIVER_FILE = '../liability_waiver_2025-11-03-v1.html';
+    const WAIVER_VERSION = 'liability_waiver_2025-11-03-v1';
+    const WAIVER_FILE = `../${WAIVER_VERSION}.html`;
     
     // Get support phone from ENV
     const supportPhone = typeof ENV !== 'undefined' ? ENV.SUPPORT_PHONE : '510-926-6913';
@@ -664,6 +618,13 @@ const RegistrationDialog = {
     const comments = ref('');         // Optional comments
     const waiverAccepted = ref(false); // Waiver acceptance checkbox
     const validationError = ref('');  // Inline validation errors
+
+    // Once registered, the title follows the player's own status: whoever takes the
+    // last spot fills the event, but is not on the waitlist
+    const title = computed(() => {
+      const waitlist = props.successMessage ? props.registeredStatus === 'waitlist' : props.capacity?.joinsWaitlist;
+      return waitlist ? 'Join Waitlist' : 'Complete Registration';
+    });
 
     // Prevent background scroll handler - only block scroll outside dialog
     const preventScroll = (e) => {
@@ -685,21 +646,18 @@ const RegistrationDialog = {
         return;
       }
 
-      // Prepend waiver acceptance to comments
-      const waiverNote = `Waiver accepted: ${WAIVER_FILE}`;
-      const fullComments = comments.value 
-        ? `${waiverNote}. ${comments.value}`
-        : waiverNote;
-
       // Emit confirm event with form data (payment method is always zelle_venmo)
       const data = {
         paymentMethod: paymentMethod.value,
-        comments: fullComments
+        comments: comments.value,
+        waiverAccepted: waiverAccepted.value,
+        waiverVersion: WAIVER_VERSION
       };
       emit('confirm', data);
     };
 
     const handleClose = () => {
+      if (props.submitting) return;  // Wait for the result
       paymentMethod.value = 'zelle_venmo';
       comments.value = '';
       waiverAccepted.value = false;
@@ -730,6 +688,7 @@ const RegistrationDialog = {
     });
 
     return {
+      title,
       paymentMethod,
       comments,
       waiverAccepted,
@@ -741,35 +700,24 @@ const RegistrationDialog = {
     };
   },
   template: `
-    <div v-if="show" class="dialog-overlay" @click="handleClose">
+    <dialog v-if="show" v-modal class="dialog-overlay" aria-labelledby="registration-dialog-title" @click="handleClose" @keydown.esc.prevent="handleClose" @cancel.prevent="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">{{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Complete Registration' }}</div>
+        <div id="registration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>{{ title }}</div>
 
         <!-- Success Message -->
-        <div v-if="successMessage" class="dialog-message dialog-message-success">
+        <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">
           <span class="message-icon">✓</span>
           <div class="message-text">
             <div>{{ successMessage }}</div>
             <div class="success-next-steps">
               Please confirm your name appears in the "Round Robin Registered Players" list.
             </div>
-            <div v-if="!onWaitlist" class="success-payment">
+            <div v-if="registeredStatus === 'confirmed'" class="success-payment">Your spot is confirmed. No payment is needed.</div>
+            <div v-else-if="registeredStatus === 'pending'" class="success-payment">
               <span class="success-payment-label">Pay now to confirm your spot:</span>
               <payment-info />
             </div>
           </div>
-        </div>
-
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
-        </div>
-
-        <!-- Validation Error -->
-        <div v-if="validationError" class="dialog-message dialog-message-error">
-          <span class="message-icon">⚠</span>
-          <span class="message-text">{{ validationError }}</span>
         </div>
 
         <!-- Show form only if no success message -->
@@ -810,8 +758,9 @@ const RegistrationDialog = {
           </div>
 
           <div class="comments-section">
-            <h4>Comments (optional):</h4>
+            <label for="registration-comments">Comments (optional):</label>
             <textarea 
+              id="registration-comments"
               v-model="comments"
               placeholder="Enter any comments or special requests. Let us know if you are arriving late..."
             ></textarea>
@@ -833,22 +782,34 @@ const RegistrationDialog = {
           </div>
         </div>
 
+        <!-- Error Message: beside the buttons, because this dialog can be taller than the screen -->
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">✗</span>
+          <span class="message-text">{{ errorMessage }}</span>
+        </div>
+
+        <!-- Validation Error -->
+        <div v-if="validationError" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">⚠</span>
+          <span class="message-text">{{ validationError }}</span>
+        </div>
+
         <div class="dialog-buttons">
-          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-cancel" @click="handleClose">Cancel</button>
+          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-cancel" :disabled="submitting" @click="handleClose">Cancel</button>
           <button 
             v-if="!successMessage"
             type="button" 
             class="dialog-btn dialog-btn-ok" 
-            :disabled="!waiverAccepted"
-            :class="{ 'dialog-btn-disabled': !waiverAccepted }"
+            :disabled="!waiverAccepted || submitting"
+            :class="{ 'dialog-btn-disabled': !waiverAccepted || submitting }"
             @click.stop="handleConfirm"
           >
-            {{ capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
+            {{ submitting ? 'Sending...' : capacity && capacity.joinsWaitlist ? 'Join Waitlist' : 'Register' }}
           </button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
       </div>
-    </div>
+    </dialog>
   `,
   components: {
     PaymentInfo
@@ -860,7 +821,8 @@ const UnregistrationDialog = {
     show: Boolean,    // Controls dialog visibility
     player: Object,   // Player object being unregistered
     successMessage: String,  // Success message to display inline
-    errorMessage: String     // Error message to display inline
+    errorMessage: String,    // Error message to display inline
+    submitting: Boolean      // True while the unregistration is being sent
   },
   emits: ['close', 'confirm'],
   setup(props, { emit }) {
@@ -884,6 +846,7 @@ const UnregistrationDialog = {
     };
 
     const handleClose = () => {
+      if (props.submitting) return;  // Wait for the result
       comments.value = '';
       emit('close');
     };
@@ -913,40 +876,41 @@ const UnregistrationDialog = {
     };
   },
   template: `
-    <div v-if="show" class="dialog-overlay" @click="handleClose">
+    <dialog v-if="show" v-modal class="dialog-overlay" aria-labelledby="unregistration-dialog-title" @click="handleClose" @keydown.esc.prevent="handleClose" @cancel.prevent="handleClose">
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">Confirm Unregistration</div>
+        <div id="unregistration-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>Confirm Unregistration</div>
 
         <!-- Success Message -->
-        <div v-if="successMessage" class="dialog-message dialog-message-success">
+        <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">
           <span class="message-icon">✓</span>
           <span class="message-text">{{ successMessage }}</span>
-        </div>
-
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
         </div>
 
         <!-- Show form only if no success message -->
         <div v-if="!successMessage">
           <div class="comments-section">
-            <h4>Reason for unregistering (optional):</h4>
+            <label for="unregistration-comments">Reason for unregistering (optional):</label>
             <textarea 
+              id="unregistration-comments"
               v-model="comments"
               placeholder="Please let us know why you're unregistering..."
             ></textarea>
           </div>
         </div>
 
+        <!-- Error Message -->
+        <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+          <span class="message-icon">✗</span>
+          <span class="message-text">{{ errorMessage }}</span>
+        </div>
+
         <div class="dialog-buttons">
-          <button v-if="!successMessage" class="dialog-btn dialog-btn-cancel" @click="handleClose">Cancel</button>
-          <button v-if="!successMessage" class="dialog-btn dialog-btn-ok" @click="handleConfirm">Unregister</button>
+          <button v-if="!successMessage" class="dialog-btn dialog-btn-cancel" :disabled="submitting" @click="handleClose">Cancel</button>
+          <button v-if="!successMessage" type="button" class="dialog-btn dialog-btn-ok" :disabled="submitting" :class="{ 'dialog-btn-disabled': submitting }" @click="handleConfirm">{{ submitting ? 'Sending...' : 'Unregister' }}</button>
           <button v-if="successMessage" type="button" class="dialog-btn dialog-btn-ok" @click="handleClose">Close</button>
         </div>
       </div>
-    </div>
+    </dialog>
   `
 };
 
@@ -965,15 +929,11 @@ const RegistrationApp = {
     console.log('DEV_OVERRIDE mode:', devOverride ? 'ENABLED' : 'DISABLED');
     console.log('REGISTRATION_CLOSED mode:', registrationClosed ? 'ENABLED' : 'DISABLED');
     
-    // Opening configuration (default: Thursday at 21:00)
+    // Usual opening time, to announce the next opening before its event exists.
+    // Whether registration is open comes from the API.
     const openingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_DAY : 4;  // Thursday = 4
     const openingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_HOUR : 21;  // 21:00 (9 PM)
     const openingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_OPENING_MINUTE : 0;
-    
-    // Closing configuration (default: Friday at 18:00)
-    const closingDay = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_DAY : 5;  // Friday = 5
-    const closingHour = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_HOUR : 18;  // 18:00 (6 PM)
-    const closingMinute = typeof ENV !== 'undefined' ? ENV.REGISTRATION_CLOSING_MINUTE : 0;
     
     const timezone = typeof ENV !== 'undefined' ? ENV.TIMEZONE : 'America/Los_Angeles';
     const defaultPlayerCap = typeof ENV !== 'undefined' ? ENV.DEFAULT_PLAYER_CAP : 64;
@@ -983,7 +943,18 @@ const RegistrationApp = {
     
     // Application state
     const players = ref([]);                    // Players found by phone number
-    const registrationOpen = ref(false);        // Whether registration is currently open
+    const signedInPhone = ref('');              // Phone number those players were found with
+    const schedule = ref(null);                 // Registration hours from the API (see readSchedule)
+    const statusError = ref('');                // Why the registration status could not be loaded
+    const isLoadingStatus = ref(false);         // True while asking the API for the status
+    const STATUS_REFRESH = 5 * 60 * 1000;       // Longest time between status checks
+    const STATUS_RETRY = 15 * 1000;             // Time to the next check after one failed
+    let statusTimer = null;
+    let statusRequest = null;                   // The check that is running (see startRequest)
+    const registrationOpen = computed(() => {   // Priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API
+      if (devOverride) return true;
+      return !registrationClosed && !!schedule.value?.registrationOpen;
+    });
     const capacity = ref({
       isAtCapacity: false,                       // Whether event is at capacity
       joinsWaitlist: false,                     // Full, or an open seat that belongs to someone waiting
@@ -1001,11 +972,13 @@ const RegistrationApp = {
     const currentRegistrationData = ref(null);  // Player being registered (for dialog)
     const currentUnregistrationData = ref(null); // Player being unregistered (for dialog)
     const registrationSuccessMessage = ref('');  // Success message for registration dialog
-    const registrationSuccessOnWaitlist = ref(false); // True when that success was a waitlist join
+    const registrationSuccessStatus = ref('');   // Status the API gave that registration: pending, confirmed or waitlist
+    const isSubmitting = ref(false);             // True while a registration or unregistration is being sent
     const registrationErrorMessage = ref('');    // Error message for registration dialog
     const unregistrationSuccessMessage = ref(''); // Success message for unregistration dialog
     const unregistrationErrorMessage = ref('');   // Error message for unregistration dialog
     const error = ref('');                      // Error message to display
+    const playerNotFound = ref(false);          // True when the lookup worked, but no player has that number
 
     // Computed properties
     
@@ -1064,39 +1037,10 @@ const RegistrationApp = {
       }
     });
     
-    /**
-     * Computed: Whether to show the roster section
-     * Roster is ONLY open from the opening day at opening time through the end of the closing day
-     * AND if REGISTRATION_CLOSED = false
-     * DEV_OVERRIDE = true unlocks the roster (bypasses all constraints)
-     * Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-     */
+    // DEV_OVERRIDE shows the roster link at any time, and REGISTRATION_CLOSED hides it
     const showRosterSection = computed(() => {
-      // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-      if (devOverride) return true;  // DEV_OVERRIDE unlocks roster
-      if (registrationClosed) return false;  // REGISTRATION_CLOSED hides roster
-
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-      
-      // Opening day: show only at or after opening time
-      if (dayOfWeek === openingDay) {
-        return hours > openingHour || (hours === openingHour && minutes >= openingMinute);
-      }
-      
-      // Days strictly between opening day and closing day (inclusive): always show
-      if (openingDay < closingDay) {
-        if (dayOfWeek > openingDay && dayOfWeek <= closingDay) return true;
-      } else {
-        // Handles week wrap-around (e.g., Friday to Wednesday)
-        if (dayOfWeek > openingDay || dayOfWeek <= closingDay) return true;
-      }
-      
-      // All other days (before opening or after closing): hide
-      return false;
+      if (devOverride) return true;
+      return !registrationClosed && isRosterVisible(schedule.value);
     });
     
     /**
@@ -1117,44 +1061,13 @@ const RegistrationApp = {
       }).split(' ').pop();
     };
 
-    // Closing time: Shows closing day and time (default: Friday 6:00 PM)
-    const closingTime = computed(() => {
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay();
-      
-      // Calculate the current or next closing day
-      let closingDate = new Date(pstNow);
-      const daysUntilClosingDay = (closingDay - dayOfWeek + 7) % 7;
-      
-      // If it's the closing day but past closing time, use next week's closing day
-      if (daysUntilClosingDay === 0 && (pstNow.getHours() > closingHour || (pstNow.getHours() === closingHour && pstNow.getMinutes() >= closingMinute))) {
-        // Past closing time, use next week's closing day
-        closingDate.setDate(closingDate.getDate() + 7);
-      } else {
-        closingDate.setDate(closingDate.getDate() + daysUntilClosingDay);
+    // Next opening: from the API while its event is still ahead, else the usual weekly time
+    const nextOpening = computed(() => {
+      let now = new Date(serverNow(schedule.value));
+      if (schedule.value?.opensAt > now) {
+        if (schedule.value.eventOpen) return formatClubTime(schedule.value.opensAt);
+        now = new Date(schedule.value.closesAt);  // Called off: the usual time after that event
       }
-      
-      closingDate.setHours(closingHour, closingMinute, 0, 0);
-
-      // closingDate already holds club-local wall-clock time (it was derived
-      // from pstNow), so passing timeZone here would apply the offset twice.
-      const formatted = closingDate.toLocaleString("en-US", {
-        weekday: 'long',
-        hour: 'numeric',
-        minute: '2-digit'
-      });
-      return `${formatted} ${timezoneAbbreviation(closingDate)}`;
-    });
-
-    // Next opening: Shows next opening day and time (default: Thursday at 9:00 PM)
-    const nextOpening = ref('Calculating...');
-
-    /**
-     * Calculates the next opening date
-     */
-    const calculateNextOpening = () => {
-      const now = new Date();
       const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
       const dayOfWeek = pstNow.getDay();
       const hours = pstNow.getHours();
@@ -1188,73 +1101,15 @@ const RegistrationApp = {
         hour: 'numeric',
         minute: '2-digit'
       });
-      nextOpening.value = `${formatted} ${timezoneAbbreviation(nextOpeningDate)}`;
-    };
+      return `${formatted} ${timezoneAbbreviation(nextOpeningDate)}`;
+    });
 
     // Methods
-    const isRegistrationOpen = () => {
-      // Priority order: DEV_OVERRIDE > REGISTRATION_CLOSED > normal schedule
-      if (devOverride) return true;
-      if (registrationClosed) return false;
-
-      const now = new Date();
-      const pstNow = new Date(now.toLocaleString("en-US", {timeZone: timezone}));
-      const dayOfWeek = pstNow.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      const hours = pstNow.getHours();
-      const minutes = pstNow.getMinutes();
-
-      // Check if we're on the opening day
-      if (dayOfWeek === openingDay) {
-        // Opening day: check if we're past opening time
-        if (hours > openingHour || (hours === openingHour && minutes >= openingMinute)) {
-          // Past opening time on opening day → OPEN
-          return true;
-        }
-        // Before opening time on opening day → CLOSED
-        return false;
-      }
-      
-      // Check if we're on the closing day
-      if (dayOfWeek === closingDay) {
-        // Closing day: check if we're before closing time
-        if (hours < closingHour || (hours === closingHour && minutes < closingMinute)) {
-          // Before closing time on closing day → OPEN
-          return true;
-        }
-        // At or after closing time on closing day → CLOSED
-        return false;
-      }
-      
-      // Check if we're between opening day and closing day
-      // Handle week wrap-around (e.g., opening on Wednesday, closing on Friday)
-      let isBetweenDays;
-      if (openingDay < closingDay) {
-        // Opening and closing are in the same week (e.g., Wed to Fri)
-        isBetweenDays = dayOfWeek > openingDay && dayOfWeek < closingDay;
-      } else {
-        // Opening and closing wrap around the week (e.g., Fri to Wed)
-        isBetweenDays = dayOfWeek > openingDay || dayOfWeek < closingDay;
-      }
-      
-      if (isBetweenDays) {
-        // We're between opening and closing days → OPEN
-        return true;
-      }
-      
-      // Otherwise, we're outside the registration window → CLOSED
-      return false;
-    };
-
-    const checkRegistrationStatus = () => {
-      registrationOpen.value = isRegistrationOpen();
-    };
-
     // NOTE: Capacity is now included in all API responses (search, register, unregister)
     // No need for separate /rr/capacity calls anymore
 
     /**
      * Helper function to update capacity state from API response
-     * Also caches event metadata (event_date, event_type) for future use
      */
     const updateCapacityFromResponse = (capacityData) => {
       if (!capacityData) return;
@@ -1272,12 +1127,8 @@ const RegistrationApp = {
       };
       
       capacity.value = updatedCapacity;
+      schedule.value = readSchedule(capacityData);
       capacityLastUpdated.value = Date.now();
-      
-      // Cache event metadata separately (long TTL since event date never changes)
-      if (capacityData.event_date || capacityData.event_type) {
-        setEventMetadataCache(capacityData.event_date, capacityData.event_type);
-      }
       
       // Clear any previous capacity errors on success
       if (error.value && error.value.includes('capacity')) {
@@ -1285,49 +1136,60 @@ const RegistrationApp = {
       }
     };
 
+    // Checks again when registration opens or closes, by the API's clock, so the
+    // page changes without a reload. In between, notices new events and changes.
+    const scheduleStatusCheck = () => {
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(loadStatus, statusError.value ? STATUS_RETRY : timeToNextCheck(schedule.value, STATUS_REFRESH));
+    };
+
     /**
-     * Fetches event metadata (event_date, event_type) from cache or API
-     * Called on mount to display event date without waiting for user action
-     * Uses the capacity endpoint for lightweight fetch (no roster data needed)
+     * Asks the API whether registration is open, and for the event date and capacity.
+     * Replaces a check that is still running: it may be stuck.
      */
-    const fetchEventMetadata = async () => {
-      // Check cache first
-      const cached = getEventMetadataCache();
-      if (cached) {
-        capacity.value.eventDate = cached.eventDate;
-        capacity.value.eventType = cached.eventType;
-        return;
-      }
-      
-      // Not cached, fetch from API (use capacity endpoint - lightweight, just event metadata)
+    const loadStatus = async () => {
+      statusRequest?.cancel();
+      const request = statusRequest = startRequest();
+      isLoadingStatus.value = true;
       try {
         const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/rr/capacity`;
-        
-        const fetchOptions = getFetchOptions({
+        const response = await fetch(`${apiUrl}/rr/capacity`, getFetchOptions({
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({})
-        });
-        const response = await fetch(url, fetchOptions);
-        const data = await handleApiResponse(response);
-        
-        // Capacity endpoint returns capacity data directly
-        if (data) {
-          updateCapacityFromResponse(data);
-        }
+          body: JSON.stringify({}),
+          signal: request.signal
+        }));
+        const capacityData = await handleApiResponse(response);
+        if (request !== statusRequest) return;
+        updateCapacityFromResponse(capacityData);
+        statusError.value = '';
       } catch (err) {
-        // Silently fail - event date is nice-to-have, not critical
-        // User will see it after performing a lookup
+        if (request !== statusRequest) return;
+        if (err.response?.status === 404) {
+          // No event has been created yet
+          schedule.value = readSchedule({});
+          statusError.value = '';
+        } else {
+          statusError.value = getErrorMessage(err, 'checking the registration status');
+        }
+      } finally {
+        request.done();
+        if (request === statusRequest) {
+          isLoadingStatus.value = false;
+          scheduleStatusCheck();
+        }
       }
     };
 
-    const handlePlayerFound = (data) => {
+    const handlePlayerFound = (data, phone) => {
+      signedInPhone.value = phone;
+      playerNotFound.value = false;
       // New API response structure: { players: [], capacity: {} }
       const playerList = Array.isArray(data) ? data : (data.players || []);
       
       if (data.result === "None" || playerList.length === 0) {
         error.value = 'No player found for this phone number.';
+        playerNotFound.value = true;
         players.value = [];
         return;
       }
@@ -1351,6 +1213,7 @@ const RegistrationApp = {
     };
 
     const handleLookupError = (errorMessage) => {
+      playerNotFound.value = false;
       error.value = errorMessage;
       players.value = [];
     };
@@ -1368,7 +1231,7 @@ const RegistrationApp = {
         return;
       }
 
-      // Note: No longer checking capacity.isAtCapacity - users can join waitlist when full
+      // Note: No longer checking capacity - users can join waitlist when full
 
       const player = players.value[index];
       
@@ -1377,7 +1240,7 @@ const RegistrationApp = {
 
       // Clear dialog messages from previous interactions
       registrationSuccessMessage.value = '';
-      registrationSuccessOnWaitlist.value = false;
+      registrationSuccessStatus.value = '';
       registrationErrorMessage.value = '';
 
       currentRegistrationData.value = { player, index };
@@ -1404,7 +1267,41 @@ const RegistrationApp = {
       showUnregistrationDialog.value = true;
     };
 
+    const closeDialogs = async () => {
+      const { index } = (showRegistrationDialog.value ? currentRegistrationData : currentUnregistrationData).value;
+      showRegistrationDialog.value = false;
+      showUnregistrationDialog.value = false;
+      await nextTick();
+      // The button that opened the dialog may have been replaced by its opposite
+      document.querySelectorAll('.entry')[index]?.querySelector('button')?.focus();
+    };
+
+    /**
+     * Asks the API for a player's current status, after a registration or unregistration
+     * failed: it may have gone through, or have been done before in another tab.
+     * Returns the player, or null if that can't be told.
+     */
+    const refreshPlayer = async (player, index) => {
+      const request = startRequest();
+      try {
+        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
+        const response = await fetch(`${apiUrl}/rr/search?phone=${encodeURIComponent(signedInPhone.value)}`, getFetchOptions({ signal: request.signal }));
+        const data = await handleApiResponse(response);
+        const current = data.players.find((p) => p.internal_user_id === player.internal_user_id);
+        if (typeof current?.is_registered !== 'boolean') return null;
+        const { is_registered, is_on_waitlist, waitlist_position, status } = current;
+        Object.assign(players.value[index], { is_registered, is_on_waitlist, waitlist_position, status });
+        updateCapacityFromResponse(data.capacity);
+        return current;
+      } catch {
+        return null;  // the caller already has an error to show
+      } finally {
+        request.done();
+      }
+    };
+
     const confirmRegistration = async (data) => {
+      if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentRegistrationData.value) {
         registrationErrorMessage.value = 'Error: No player data found. Please close this dialog and try looking up your player again.';
         return;
@@ -1414,38 +1311,33 @@ const RegistrationApp = {
       
       // Clear any previous messages
       registrationSuccessMessage.value = '';
-      registrationSuccessOnWaitlist.value = false;
+      registrationSuccessStatus.value = '';
       registrationErrorMessage.value = '';
       
+      let failure = '';
+      isSubmitting.value = true;
       try {
         const payload = {
           bttc_id: player.bttc_id,
           internal_user_id: parseInt(player.internal_user_id),
           first_name: player.first_name,
           last_name: player.last_name,
+          phone_number: signedInPhone.value,  // The API checks this against the account
           payment_method: data.paymentMethod,
-          comments: data.comments  // Comments now include waiver version
+          comments: data.comments,
+          waiver_accepted: data.waiverAccepted,  // The API requires and records both
+          waiver_version: data.waiverVersion
         };
 
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/rr/register`;
-        
-        const fetchOptions = getFetchOptions({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        
-        const response = await fetch(url, fetchOptions);
-        const result = await handleApiResponse(response);
-        
-        // Ticket 28 Q2: a 200 IS the success signal now. A refusal arrives as a status
-        // code plus a `code` and is thrown by handleApiResponse, so it lands in the
-        // catch below -- there is no `else` arm to reach.
-        // Check if player was added to waitlist
+        // A refusal is thrown, so this is a success
+        const result = await postChange('/rr/register', payload);
+
         const onWaitlist = result.on_waitlist || false;
         const waitlistPosition = result.waitlist_position || null;
-        registrationSuccessOnWaitlist.value = onWaitlist;
+        // Without a status, assume it is unpaid: showing how to pay to someone who
+        // needn't is a smaller failure than hiding it from someone who must
+        const status = onWaitlist ? 'waitlist' : (result.status || 'pending');
+        registrationSuccessStatus.value = status;
         
         if (onWaitlist) {
           // Player added to waitlist
@@ -1463,16 +1355,13 @@ const RegistrationApp = {
             players.value[index].is_registered = true;
             players.value[index].is_on_waitlist = true;
             players.value[index].waitlist_position = waitlistPosition;
-            players.value[index].status = 'waitlist';
           } else {
             // On roster: is_registered = true, is_on_waitlist = false
             players.value[index].is_registered = true;
             players.value[index].is_on_waitlist = false;
             players.value[index].waitlist_position = null;
-            // A new registration always starts unpaid, so the list row shows
-            // the payment block without waiting for a fresh lookup.
-            players.value[index].status = 'pending';
           }
+          players.value[index].status = status;
           // Clear any error fields
           players.value[index].registerError = '';
           players.value[index].unregisterError = '';
@@ -1483,19 +1372,29 @@ const RegistrationApp = {
           updateCapacityFromResponse(result.capacity);
         }
         
-        // Clear roster cache to force fresh fetch when viewing roster
-        clearRosterCache();
-        
         error.value = '';
         // Don't close the dialog - let user see success message and click Close button
       } catch (err) {
-        // ALREADY_REGISTERED / EVENT_CLOSED / PLAYER_NOT_FOUND get the player-voiced
-        // sentence; everything else keeps the support-contact wording it has today.
-        registrationErrorMessage.value = getWireErrorMessage(err, 'registration');
+        failure = getChangeError(err, 'registration', 'look yourself up again');
       }
+
+      if (failure) {
+        const current = await refreshPlayer(player, index);
+        if (current?.is_registered) {
+          const name = `${player.first_name} ${player.last_name}`;
+          registrationSuccessStatus.value = current.is_on_waitlist ? 'waitlist' : (current.status || 'pending');
+          registrationSuccessMessage.value = current.is_on_waitlist
+            ? `${name} is on the waitlist.${current.waitlist_position ? ` Position #${current.waitlist_position}` : ''}`
+            : `${name} is registered.`;
+        } else {
+          registrationErrorMessage.value = failure;
+        }
+      }
+      isSubmitting.value = false;
     };
 
     const confirmUnregistration = async (data) => {
+      if (isSubmitting.value) return;  // A second click must not send a second request
       if (!currentUnregistrationData.value) {
         unregistrationErrorMessage.value = 'Error: No player data found. Please close this dialog and try looking up your player again.';
         return;
@@ -1507,26 +1406,20 @@ const RegistrationApp = {
       unregistrationSuccessMessage.value = '';
       unregistrationErrorMessage.value = '';
       
+      let failure = '';
+      isSubmitting.value = true;
       try {
         const payload = {
           bttc_id: player.bttc_id,
           internal_user_id: parseInt(player.internal_user_id),
           first_name: player.first_name,
           last_name: player.last_name,
+          phone_number: signedInPhone.value,  // The API checks this against the account
           comments: data.comments
         };
 
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const fetchOptions = getFetchOptions({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const response = await fetch(`${apiUrl}/rr/unregister`, fetchOptions);
+        const result = await postChange('/rr/unregister', payload);
 
-        const result = await handleApiResponse(response);
-        
-        // Ticket 28 Q2: see confirmRegistration -- a refusal is thrown, not returned.
         // Set success message instead of alert
         unregistrationSuccessMessage.value = result.message || 'Unregistration completed successfully!';
         
@@ -1546,34 +1439,29 @@ const RegistrationApp = {
           updateCapacityFromResponse(result.capacity);
         }
         
-        // Clear roster cache to force fresh fetch when viewing roster
-        clearRosterCache();
-        
         // Don't close the dialog - let user see success message and click Close button
       } catch (err) {
-        // NOT_REGISTERED / EVENT_CLOSED / INVALID_PIN / PLAYER_NOT_FOUND.
-        unregistrationErrorMessage.value = getWireErrorMessage(err, 'unregistration');
+        failure = getChangeError(err, 'unregistration', 'look yourself up again');
       }
+
+      if (failure) {
+        const current = await refreshPlayer(player, index);
+        if (current && !current.is_registered) {
+          unregistrationSuccessMessage.value = `${player.first_name} ${player.last_name} is not registered.`;
+        } else {
+          unregistrationErrorMessage.value = failure;
+        }
+      }
+      isSubmitting.value = false;
     };
 
     // Lifecycle
     onMounted(() => {
-      checkRegistrationStatus();
-      // Calculate next opening (checks ENV to skip closed weeks)
-      calculateNextOpening();
-      // Only fetch event metadata if registration is open
-      if (registrationOpen.value) {
-        fetchEventMetadata(); // Fetch event date from cache or API
-      }
-    });
-
-    // Watch for registration status changes and recalculate next opening if needed
-    watch(registrationOpen, (isOpen) => {
-      // Recalculate next opening when registration status changes
-      // This ensures we show the correct next opening after registration closes
-      if (!isOpen) {
-        calculateNextOpening();
-      }
+      loadStatus();
+      // Timers stop while a phone sleeps or the tab is in the background
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') loadStatus();
+      });
     });
 
     return {
@@ -1586,14 +1474,19 @@ const RegistrationApp = {
       currentRegistrationData,
       currentUnregistrationData,
       registrationSuccessMessage,
-      registrationSuccessOnWaitlist,
+      registrationSuccessStatus,
+      isSubmitting,
+      schedule,
+      statusError,
+      isLoadingStatus,
+      loadStatus,
       registrationErrorMessage,
       unregistrationSuccessMessage,
       unregistrationErrorMessage,
       error,
+      playerNotFound,
       devOverride,
       registrationClosed,
-      closingTime,
       nextOpening,
       formattedEventDate,
       eventDayOfWeek,
@@ -1602,6 +1495,7 @@ const RegistrationApp = {
       handleLookupError,
       handleRegisterPlayer,
       handleUnregisterPlayer,
+      closeDialogs,
       confirmRegistration,
       confirmUnregistration,
       supportPhone,
@@ -1619,13 +1513,24 @@ const RegistrationApp = {
 
       <div class="page-header">
         <h2>Round Robin Registration</h2>
-        <p v-if="formattedEventDate" class="event-date">for {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
+        <p v-if="registrationOpen && formattedEventDate" class="event-date">for {{ eventDayOfWeek }}, {{ formattedEventDate }}</p>
       </div>
 
+      <div v-if="!registrationOpen && !registrationClosed && statusError" class="error-section">
+        <div class="error-content">
+          <h3 class="error-title">Registration is unavailable right now</h3>
+          <p class="error-subtitle">{{ statusError }}</p>
+          <div class="error-actions">
+            <button type="button" class="lookup-button" :disabled="isLoadingStatus" @click="loadStatus">{{ isLoadingStatus ? 'Checking...' : 'Try again' }}</button>
+          </div>
+        </div>
+      </div>
+
+      <p v-else-if="!registrationOpen && !registrationClosed && !schedule" class="status-loading">Checking whether registration is open...</p>
+
       <registration-status 
-        v-if="!registrationOpen"
+        v-else-if="!registrationOpen"
         :is-open="registrationOpen"
-        :closing-time="closingTime"
         :next-opening="nextOpening"
         :dev-mode="devOverride"
         :registration-closed="registrationClosed"
@@ -1638,14 +1543,15 @@ const RegistrationApp = {
         @lookup-error="handleLookupError"
       />
 
-      <div v-if="registrationOpen && error" class="error-section">
+      <div v-if="registrationOpen && error" class="error-section" role="alert">
         <div class="error-content">
-          <h3 class="error-title">Player Not Found</h3>
-          <p class="error-subtitle">
+          <h3 class="error-title">{{ playerNotFound ? 'Player Not Found' : 'Something went wrong' }}</h3>
+          <p v-if="playerNotFound" class="error-subtitle">
             If your account is already activated, confirm entered phone number and try again.
           </p>
+          <p v-else class="error-subtitle">{{ error }}</p>
           
-          <div class="error-actions">
+          <div v-if="playerNotFound" class="error-actions">
             <a href="../signup/" class="signup-button">
               <span class="signup-button-text">Activate Account (All Players)</span>
               <span class="signup-button-subtext">Activate your online player account</span>
@@ -1690,8 +1596,9 @@ const RegistrationApp = {
         :capacity="capacity"
         :success-message="registrationSuccessMessage"
         :error-message="registrationErrorMessage"
-        :on-waitlist="registrationSuccessOnWaitlist"
-        @close="showRegistrationDialog = false"
+        :registered-status="registrationSuccessStatus"
+        :submitting="isSubmitting"
+        @close="closeDialogs"
         @confirm="confirmRegistration"
       />
 
@@ -1700,7 +1607,8 @@ const RegistrationApp = {
         :player="currentUnregistrationData?.player"
         :success-message="unregistrationSuccessMessage"
         :error-message="unregistrationErrorMessage"
-        @close="showUnregistrationDialog = false"
+        :submitting="isSubmitting"
+        @close="closeDialogs"
         @confirm="confirmUnregistration"
       />
     </div>
@@ -1716,6 +1624,8 @@ const app = createApp({
     // Don't show Vue internal errors to users - they're already handled in components
   }
 });
+
+app.directive('modal', modalDirective);
 
 // Mount the app
 app.mount('#vue-registration-app');

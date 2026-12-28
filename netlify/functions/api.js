@@ -1,256 +1,211 @@
+/**
+ * Proxy from the site to the BTTC API. Adds the API key, which never reaches
+ * the browser.
+ *
+ * Only the routes listed below are reachable. Admin routes also need the signed
+ * session made by admin-login, and League Manager routes the operator token made by
+ * POST /rr/login. Anything else, including new API routes, is refused until it is
+ * added here on purpose.
+ *
+ * The Windows scoring program and the GitHub workflows call the API directly
+ * with their own API key, so this list does not affect them.
+ */
+
+const { isAdminRequest } = require('../lib/admin-session');
+
 // Toggle this flag to switch between dev and production API
 // Set to true for PR reviews, false for production
 const USE_DEV_API = true;
 
-// Get API URL and API Key based on flag
-const BTTC_API_URL = USE_DEV_API 
-  ? process.env.BTTC_API_DEV_URL 
+const BTTC_API_URL = USE_DEV_API
+  ? process.env.BTTC_API_DEV_URL
   : process.env.BTTC_API_URL;
 const BTTC_API_KEY = USE_DEV_API
   ? process.env.BTTC_DEV_API_KEY
   : process.env.BTTC_API_KEY;
 
-// Validate API URL is set
 if (!BTTC_API_URL) {
   const missingEnvVar = USE_DEV_API ? 'BTTC_API_DEV_URL' : 'BTTC_API_URL';
   throw new Error(`Missing required environment variable: ${missingEnvVar}`);
 }
-
-// Validate API Key is set
 if (!BTTC_API_KEY) {
   const missingEnvVar = USE_DEV_API ? 'BTTC_DEV_API_KEY' : 'BTTC_API_KEY';
   throw new Error(`Missing required environment variable: ${missingEnvVar}`);
 }
 
-// Log which API is being used (only in non-production for debugging)
-if (USE_DEV_API) {
-  console.log('🔧 Using DEV API:', BTTC_API_URL);
-} else {
-  console.log('🚀 Using PRODUCTION API');
-}
+const FUNCTION_PATH = '/.netlify/functions/api';
 
+// "METHOD /path": the query parameters that are passed on. Others are dropped.
+const PUBLIC_ROUTES = {
+  'GET /rr/search': ['phone'],
+  'GET /rr/roster': [],
+  'POST /rr/capacity': [],
+  'POST /rr/register': [],
+  'POST /rr/unregister': [],
+  'GET /player/search': ['type', 'value'],
+  'POST /player/signup': []
+};
 
-// ---------------------------------------------------------------------------
-// The path allowlist.  Ticket 13 Q2.
-//
-// There was NO allowlist here before: the handler stripped the function prefix with a
-// bare String.replace and forwarded whatever was left, so every endpoint on bttc_api --
-// including the bulk user export and import -- was reachable from the public internet
-// behind nothing but a key this proxy attaches for you.
-//
-// What this closes: /users/export, /users/import, /users/bulk-update and /refresh/all.
-// What it deliberately does NOT close: PUT and DELETE /player/{id}. Ticket 13 Q2b put the
-// three-request bypass -- db/search?role=director -> PUT a known PIN -> login -- and kept
-// it, because dropping PUT removes the only route that can ever change a PIN for the nine
-// operators and every member. Recorded as F15. The login, the role check and the operator
-// token are ATTRIBUTION, NOT ACCESS CONTROL, and this list does not change that.
-//
-// Every entry below was MEASURED off the four live apps, not remembered. Missing one
-// breaks that app with a 404 from this file that looks nothing like an API problem --
-// admin/events.js was nearly missed because it builds URLs with `${getApiUrl()}` rather
-// than the `${apiUrl}` the other three use.
-//
-// `:seg` matches exactly one path segment.
-// ---------------------------------------------------------------------------
-const ALLOWED_ROUTES = [
-  // --- registration/, roster/, signup/, admin/ : measured, in use today ---------
-  ['GET',    '/rr/roster'],                 // roster/roster.js, admin/admin.js
-  ['GET',    '/rr/search'],                 // registration/registration.js
-  ['GET',    '/rr/registration-audit'],     // admin/audit.js
-  ['POST',   '/rr/capacity'],               // registration/registration.js
-  ['POST',   '/rr/register'],               // registration/registration.js
-  ['POST',   '/rr/unregister'],             // registration/registration.js
-  ['POST',   '/rr/registration/confirm'],   // admin/admin.js
-  ['GET',    '/player/search'],             // signup/signup.js
-  ['POST',   '/player/signup'],             // signup/signup.js
-  ['POST',   '/events/all'],                // admin/events.js
-  ['POST',   '/events/open'],               // admin/events.js
-  ['POST',   '/events/close'],              // admin/events.js
-  ['POST',   '/events/update'],             // ticket 30: max_capacity, edited inline
+const ADMIN_ROUTES = {
+  'GET /rr/roster': ['include_id', 'event_id'],
+  'GET /rr/registration-audit': ['event_type', 'limit'],
+  'POST /rr/registration/confirm': [],
+  'POST /rr/waitlist/promote': [],
+  'POST /events/all': [],
+  'POST /events/open': [],
+  'POST /events/close': [],
+  'POST /events/update': []
+};
 
-  // --- the member surface, incl. the bypass ticket 13 Q2b kept on purpose --------
-  ['GET',    '/player/db/search'],
-  ['PUT',    '/player/:id'],
-  ['DELETE', '/player/:id'],
+// The calls in leaguemanager/api.js. ":n" matches one number. The operator token
+// (X-User-Auth) is passed on with these and no others. The API checks it on every
+// /rr/ route here except the sign-in, which is what issues it.
+const LEAGUE_MANAGER_ROUTES = {
+  'POST /rr/login': [],
+  'GET /rr/session': ['event_id'],
+  'GET /rr/members': [],
+  'POST /rr/member': [],
+  'GET /rr/lock': ['event_id'],
+  'POST /rr/lock': [],
+  'POST /rr/lock/takeover': [],
+  'POST /rr/lock/release': [],
+  'GET /rr/publish/preview': ['event_id'],
+  // The changes only the holder of the editor lease may make
+  'POST /rr/draw': ['session_id'],
+  'POST /rr/groups/:n/scores': ['session_id'],
+  'POST /rr/results': ['session_id'],
+  'POST /rr/roster/update': ['session_id'],
+  'POST /rr/roster/add': ['session_id'],
+  'POST /rr/roster/remove': ['session_id'],
+  'POST /rr/roster/promote': ['session_id'],
+  'POST /rr/publish': ['session_id'],
+  // Not operator routes in the API: see OPERATOR_CHECKED_HERE
+  'PUT /player/:n': [],
+  'POST /events/update': []
+};
 
-  // --- League Manager (ticket 12). Built this session: --------------------------
-  ['POST',   '/rr/login'],                  // must be reachable UNAUTHENTICATED
-  ['GET',    '/rr/session'],
-  ['POST',   '/rr/draw'],
-  ['POST',   '/rr/groups/:n/scores'],
-  ['POST',   '/rr/results'],
-  ['POST',   '/rr/roster/update'],
-  // --- reserved slots. Listed now so the day one lands it is not ALSO a proxy bug:
-  ['GET',    '/rr/lock'],
-  ['POST',   '/rr/lock'],
-  ['POST',   '/rr/lock/takeover'],
-  ['POST',   '/rr/lock/release'],
-  ['POST',   '/rr/publish'],
-  ['GET',    '/rr/members'],
-  ['POST',   '/rr/member'],
-  ['POST',   '/rr/roster/add'],
-  ['POST',   '/rr/roster/remove'],
-  ['POST',   '/rr/roster/promote'],
-  // --- ticket 33. A NINTH slot, added rather than found in the reserved list. It is a
-  // read: it renders the results page publish would commit and pushes nothing. Its
-  // near-neighbour GET /rr/publish/status stays OFF this list -- ticket 26 removed that
-  // one from the surface, and api-allowlist.test.js asserts both facts side by side.
-  ['GET',    '/rr/publish/preview'],
-];
+// The API does not check the operator token on these, so this function has the API check
+// it first, with a read that needs one. The first can set any member's PIN.
+const OPERATOR_CHECKED_HERE = ['PUT /player/:n', 'POST /events/update'];
+const OPERATOR_CHECK_PATH = '/rr/lock';
 
-// NOT on the list, and that is the point:
-//   /users/export, /users/import, /users/bulk-update, /users/bulk-update/file, /refresh/all
+const respond = (statusCode, body) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  body: JSON.stringify(body)
+});
 
-/**
- * Normalise BEFORE matching, and reject traversal outright.
- *
- * The old handler used a bare `String.replace`, so `/player/db/search/../../users/export`
- * would have been forwarded verbatim. An allowlist that matches on an un-normalised path is
- * not an allowlist. Returns null when the path is unacceptable at all.
- */
-function normalisePath(raw) {
-  let path = String(raw || '').replace('/.netlify/functions/api', '');
-  if (path.indexOf('%') !== -1) {
-    try { path = decodeURIComponent(path); } catch (e) { return null; }
-  }
-  if (path.indexOf('\\') !== -1 || path.indexOf('\0') !== -1) return null;
-  if (!path || path === '') return '/';
-  if (!path.startsWith('/')) path = '/' + path;
+// The site's pages read "error", League Manager reads "detail", as in the API's answers
+const refuse = (statusCode, message, code) => respond(statusCode, { error: message, detail: message, code });
 
-  const out = [];
-  for (const segment of path.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') return null;      // never resolve upward; refuse
-    out.push(segment);
-  }
-  return '/' + out.join('/');
-}
+// Returns the path in one form, or null for one that must not be matched at all. The
+// result is what is matched and also what is sent, so the two can't differ.
+const normalisePath = (raw) => {
+  let path = String(raw || '');
+  if (path.startsWith(FUNCTION_PATH)) path = path.slice(FUNCTION_PATH.length);
+  try { path = decodeURIComponent(path); } catch { return null; }
+  if (/[\\\0]/.test(path)) return null;
+  const segments = path.split('/').filter((segment) => segment !== '' && segment !== '.');
+  if (segments.includes('..')) return null;  // never resolved upward
+  return `/${segments.join('/')}`;
+};
 
-function isAllowed(method, path) {
-  const parts = path.split('/').filter(Boolean);
-  return ALLOWED_ROUTES.some(([allowedMethod, pattern]) => {
-    if (allowedMethod !== method) return false;
-    const want = pattern.split('/').filter(Boolean);
-    if (want.length !== parts.length) return false;
-    return want.every((seg, i) => seg.startsWith(':') || seg === parts[i]);
+// The League Manager entry that matches, or undefined
+const findLeagueManagerRoute = (method, path) => {
+  const parts = path.split('/');
+  return Object.keys(LEAGUE_MANAGER_ROUTES).find((route) => {
+    const [routeMethod, pattern] = route.split(' ');
+    const wanted = pattern.split('/');
+    return routeMethod === method && wanted.length === parts.length
+      && wanted.every((segment, i) => (segment === ':n' ? /^\d+$/.test(parts[i]) : segment === parts[i]));
   });
-}
+};
 
-// Exported for leaguemanager/test/api-allowlist.test.js. A list this consequential --
-// getting it wrong takes down every app on the site -- should not be untestable.
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports.ALLOWED_ROUTES = ALLOWED_ROUTES;
-  module.exports.normalisePath = normalisePath;
-  module.exports.isAllowed = isAllowed;
-}
+// A request for player contact details on a route that also has a public form
+const asksForAdminData = (event) => event.queryStringParameters?.include_id !== undefined;
 
-exports.handler = async (event, context) => {
-  
-  // Enable CORS for all origins
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    // Remove any server information that might leak the backend
-    'Server': 'Netlify',
-    'X-Powered-By': 'Netlify Functions',
-  };
+// Decides who may make this request. Returns { refusal } or { route, queryNames, operatorToken, checkOperator }
+const authorise = (event, path) => {
+  const route = `${event.httpMethod} ${path}`;
+  const isPublic = Object.hasOwn(PUBLIC_ROUTES, route);
+  const isAdminRoute = Object.hasOwn(ADMIN_ROUTES, route);
+  const needsAdmin = isAdminRoute && (!isPublic || asksForAdminData(event));
 
-  // Handle preflight requests
-  if (event.httpMethod === 'OPTIONS') {
-    return {
-      statusCode: 200,
-      headers,
-      body: '',
-    };
+  if (isPublic && !needsAdmin) return { route, queryNames: PUBLIC_ROUTES[route] };
+  if (needsAdmin && isAdminRequest(event)) return { route, queryNames: ADMIN_ROUTES[route] };
+
+  const operatorRoute = findLeagueManagerRoute(event.httpMethod, path);
+  // On a route both apps use, an admin page whose session has ended must hear about its own sign-in
+  if (needsAdmin && (!operatorRoute || event.headers?.['x-admin-session'])) {
+    return { refusal: refuse(401, 'Please sign in as an admin.', 'ADMIN_LOGIN_REQUIRED') };
   }
+  if (!operatorRoute) return { refusal: refuse(404, 'Not found', 'ROUTE_NOT_ALLOWED') };
 
-  // Out here because the catch below logs it.
-  let targetUrl = null;
+  const operatorToken = event.headers?.['x-user-auth'];
+  const checkOperator = OPERATOR_CHECKED_HERE.includes(operatorRoute);
+  if (checkOperator && !operatorToken) return { refusal: refuse(401, 'Operator sign-in required.', 'TOKEN_INVALID') };
+  return { route: operatorRoute, queryNames: LEAGUE_MANAGER_ROUTES[operatorRoute], operatorToken, checkOperator };
+};
+
+const passOn = async (response) => ({
+  statusCode: response.status,
+  headers: {
+    'Content-Type': response.headers.get('content-type') || 'application/json',
+    'Cache-Control': 'no-store'
+  },
+  body: await response.text()
+});
+
+// Returns the API's answer if it does not accept the operator token, or null if it does.
+// With no event yet the API answers 404 NO_OPEN_EVENT, but only after accepting the token.
+const refusalOfOperator = async (headers) => {
+  const answer = await passOn(await fetch(`${BTTC_API_URL}${OPERATOR_CHECK_PATH}`, { method: 'GET', headers }));
+  if (answer.statusCode === 200) return null;
+  if (answer.statusCode === 404 && answer.body.includes('"NO_OPEN_EVENT"')) return null;
+  return answer;
+};
+
+const handler = async (event) => {
+  const path = normalisePath(event.path);
+  if (path === null) return refuse(404, 'Not found', 'ROUTE_NOT_ALLOWED');
+
+  const { refusal, route, queryNames, operatorToken, checkOperator } = authorise(event, path);
+  if (refusal) return refusal;
+
+  const query = new URLSearchParams();
+  for (const name of queryNames) {
+    const value = event.queryStringParameters?.[name];
+    if (value !== undefined) query.set(name, value);
+  }
+  const queryString = query.toString() ? `?${query}` : '';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'User-Agent': 'BTTC-Web-Client',
+    'X-API-Key': BTTC_API_KEY,
+    ...(operatorToken && { 'X-User-Auth': operatorToken })
+  };
+  const requestOptions = { method: event.httpMethod, headers };
+  if (['POST', 'PUT'].includes(event.httpMethod) && event.body) {
+    requestOptions.body = event.isBase64Encoded
+      ? Buffer.from(event.body, 'base64').toString('utf8')
+      : event.body;
+  }
 
   try {
-    // Normalise first, then check the allowlist. Anything not on it never reaches
-    // bttc_api at all -- it 404s here, with no hint that the backend exists.
-    const path = normalisePath(event.path);
-    if (path === null || !isAllowed(event.httpMethod, path)) {
-      console.warn('[api] refused', event.httpMethod, event.path);
-      return {
-        statusCode: 404,
-        headers,
-        body: JSON.stringify({ detail: 'Not found', code: 'NOT_FOUND' }),
-      };
+    if (checkOperator) {
+      const operatorRefusal = await refusalOfOperator(headers);
+      if (operatorRefusal) return operatorRefusal;
     }
-    
-    const queryString = event.queryStringParameters 
-      ? '?' + new URLSearchParams(event.queryStringParameters).toString()
-      : '';
-    
-    // Construct the target URL using the hidden endpoint
-    targetUrl = `${BTTC_API_URL}${path}${queryString}`;
-    
-    // Prepare request options
-    const requestOptions = {
-      method: event.httpMethod,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'User-Agent': 'BTTC-Web-Client',
-        'Origin': BTTC_API_URL, // Required by the API for origin validation
-        'Referer': `${BTTC_API_URL}/`,
-        // Always include the hidden API token using the correct header name
-        'X-API-Key': BTTC_API_KEY,
-        // Forward any additional authorization headers if present (for user auth)
-        ...(event.headers['x-user-auth'] && { 'X-User-Auth': event.headers['x-user-auth'] }),
-        ...(event.headers['content-type'] && { 'Content-Type': event.headers['content-type'] }),
-        ...(event.headers['accept'] && { 'Accept': event.headers['accept'] }),
-      },
-    };
-
-    // Add body for POST/PUT requests
-    if (event.body && (event.httpMethod === 'POST' || event.httpMethod === 'PUT')) {
-      requestOptions.body = event.body;
-    }
-
-    // Make the request to the hidden API
-    const response = await fetch(targetUrl, requestOptions);
-    
-    // Get the response data
-    const responseData = await response.text();
-    
-    // Forward the response with sanitized headers (remove any that might leak backend info)
-    const sanitizedHeaders = {
-      ...headers,
-      'Content-Type': response.headers.get('content-type') || 'application/json',
-    };
-
-    // Remove any headers that might expose backend information
-    const headersToRemove = ['server', 'x-powered-by', 'x-backend', 'x-api-server'];
-    headersToRemove.forEach(header => {
-      delete sanitizedHeaders[header];
-    });
-    
-    return {
-      statusCode: response.status,
-      headers: sanitizedHeaders,
-      body: responseData,
-    };
-    
+    return await passOn(await fetch(`${BTTC_API_URL}${path}${queryString}`, requestOptions));
   } catch (error) {
-    console.error('API proxy error:', error);
-    console.error('Error details:', {
-      message: error.message,
-      stack: error.stack,
-      targetUrl: targetUrl
-    });
-    // Don't expose any backend details in error messages
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({ 
-        error: 'Service temporarily unavailable',
-        code: 'PROXY_ERROR',
-        message: error.message
-      }),
-    };
+    // Log the route only: the query string can hold a phone number, and the
+    // response must not reveal the hidden API address
+    console.error('API proxy error:', route, error.cause?.code || error.name);
+    return refuse(502, 'The registration service is temporarily unavailable. Please try again in a few minutes.', 'PROXY_ERROR');
   }
 };
+
+// The lists and the matching are exported for the tests
+module.exports = { handler, PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES, OPERATOR_CHECKED_HERE, normalisePath, findLeagueManagerRoute };

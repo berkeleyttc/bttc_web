@@ -39,14 +39,11 @@ export const DEFAULT_BASE_URL = '/.netlify/functions/api';
 /**
  * The operator token header.
  *
- * `netlify/functions/api.js` already forwards it -- lower-case in, `X-User-Auth`
- * out -- so **auth needs no proxy change**. Ticket 04 spotted the hook as unused; it is
- * the seam ticket 13 took.
+ * `netlify/functions/api.js` forwards it on the routes in its `LEAGUE_MANAGER_ROUTES`
+ * and on no others. **A new call here needs an entry there**, with its query parameters.
  *
- * Note the proxy's `Access-Control-Allow-Headers` advertises only
- * `Content-Type, Authorization` and does **not** list this header. That is not a bug to
- * fix: this app is same-origin with the proxy, so no preflight is ever issued. Adding
- * it would only matter to a cross-origin caller, of which there are none.
+ * The proxy sends no CORS headers. That is not a bug to fix: this app is same-origin with
+ * it, so no preflight is ever issued.
  */
 export const AUTH_HEADER = 'x-user-auth';
 
@@ -57,9 +54,8 @@ export const AUTH_HEADER = 'x-user-auth';
  * run** is gated too -- it creates real Git objects and is the rehearsal for a real
  * publish, so contention has to surface there rather than at the real one.
  *
- * `session_id` rides as a **query parameter**. The proxy forwards the query string
- * verbatim but only a curated header set, so a header would have cost a change to shared `bttc_web`
- * infrastructure to buy nothing. A body field would have forced the check out of the
+ * `session_id` rides as a **query parameter**. The proxy forwards only the query
+ * parameters and headers it lists for a route, and lists this one for these eight. A body field would have forced the check out of the
  * FastAPI dependency and into every handler.
  *
  * **The three lock mutations are NOT in this list**, and that is deliberate rather than
@@ -79,7 +75,7 @@ export const GATED_MUTATIONS = Object.freeze([
 ]);
 
 /**
- * The thirty-two codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
+ * The thirty-four codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
  *
  * Ticket 23 Q14 wrote **eleven** and ticket 28 corrected it: the registry had thirty,
  * and the eleven were missing `LEASE_HELD`, `REF_CONFLICT`, `NO_CHANGES`,
@@ -168,6 +164,11 @@ export const WIRE_CODES = Object.freeze({
     'That player is not registered for this event.' },
   INVALID_PIN: { status: 401, remedy:
     'That PIN does not match.' },
+  // Raised only by /rr/register and /rr/unregister, which this app does not call.
+  PHONE_MISMATCH: { status: 401, remedy:
+    'That phone number is not the one on this member’s account.' },
+  WAIVER_REQUIRED: { status: 409, remedy:
+    'The liability waiver has to be accepted before this player can register.' },
   PLAYER_NOT_FOUND: { status: 404, remedy:
     'No such member — or they are not on tonight’s roster.' },
   ALREADY_SIGNED_UP: { status: 409, remedy:
@@ -179,7 +180,7 @@ export const WIRE_CODES = Object.freeze({
   INTERNAL: { status: 500, remedy:
     'The server hit an internal error. If this was a change, it may not have been saved — check before trying again. The detail is in the server log, not here.' },
   DB_BUSY: { status: 503, remedy:
-    'The database was busy and nothing was saved. Try again — SQLite has already waited out its five-second timeout, so this is not a retry loop.' },
+    'The database was busy and nothing was saved. Try again — SQLite has already waited out its fifteen-second timeout, so this is not a retry loop.' },
 });
 
 const TAKEN_OVER = 'Another operator took over tonight’s session. This tab is read-only';

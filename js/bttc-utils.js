@@ -6,7 +6,7 @@
  *
  * Ticket 28 Q2 converted `POST /rr/register`, `POST /rr/unregister` and
  * `POST /player/signup` from `{"success": false}`-in-a-200 to a status code plus a
- * machine-readable `code`. These are the six codes those three endpoints can raise.
+ * machine-readable `code`. These are the codes those three endpoints can raise.
  *
  * **Why this is not a copy of `leaguemanager/api.js`'s WIRE_CODES.** That table is
  * operator-voiced -- *"Use the desk controls on the Roster tab"* -- and
@@ -20,8 +20,8 @@
  * could not import that table even if the wording suited.
  *
  * **A code with no entry here is not an error.** It falls through to
- * `getErrorMessage()`, which is what handles INTERNAL, DB_BUSY, a proxy `NOT_FOUND` or
- * `PROXY_ERROR`, and anything a later ticket coins before this map hears about it.
+ * `getErrorMessage()`, which is what handles INTERNAL, DB_BUSY, a proxy `ROUTE_NOT_ALLOWED`
+ * or `PROXY_ERROR`, and anything a later ticket coins before this map hears about it.
  */
 const WIRE_MESSAGES = Object.freeze({
   ALREADY_REGISTERED: 'You are already registered for this event.',
@@ -30,6 +30,8 @@ const WIRE_MESSAGES = Object.freeze({
   INVALID_PIN:        'That PIN does not match.',
   PLAYER_NOT_FOUND:   'We could not find that player in the system.',
   ALREADY_SIGNED_UP:  'That player has already completed their signup.',
+  PHONE_MISMATCH:     "That phone number does not match this player's account. Please look yourself up again.",
+  WAIVER_REQUIRED:    'You must accept the liability waiver to register.',
 });
 
 /**
@@ -39,6 +41,8 @@ const WIRE_MESSAGES = Object.freeze({
  * takes the `getErrorMessage()` path unchanged, support phone number and all.
  */
 const getWireErrorMessage = (error, context = 'operation') => {
+  // The API says which it is: not open yet, already over, or the event itself is closed
+  if (error?.code === 'EVENT_CLOSED' && error.detail) return error.detail;
   const mapped = error && error.code ? WIRE_MESSAGES[error.code] : null;
   return mapped || getErrorMessage(error, context);
 };
@@ -58,6 +62,7 @@ const getErrorMessage = (error, context = 'operation') => {
   if (
     error instanceof TypeError ||
     errorName === 'TypeError' ||
+    errorName === 'AbortError' ||  // took too long (see startRequest)
     errorMessage.includes('Failed to fetch') ||
     errorMessage.includes('NetworkError') ||
     errorMessage.includes('Network request failed') ||
@@ -99,16 +104,23 @@ const getErrorMessage = (error, context = 'operation') => {
   return `An unexpected error occurred during ${context}. Please try again or ${supportContact}.`;
 };
 
+// The admin page's half of the session (see netlify/lib/admin-session.js). Only in
+// memory, so it is gone when the page is: browsers bring sessionStorage back when a
+// closed tab is reopened, which would sign in the next person on a shared computer.
+let adminTabKey = null;
+const setAdminTabKey = (key) => { adminTabKey = key; };
+
 const getFetchOptions = (options = {}) => {
   const apiKey = typeof ENV !== 'undefined' ? ENV.API_KEY : '';
   
-  if (apiKey) {
+  if (apiKey || adminTabKey) {
     const existingHeaders = options.headers || {};
     const headers = {
       ...(existingHeaders instanceof Headers 
         ? Object.fromEntries(existingHeaders.entries()) 
         : existingHeaders),
-      'X-API-Key': apiKey
+      ...(apiKey && { 'X-API-Key': apiKey }),
+      ...(adminTabKey && { 'X-Admin-Session': adminTabKey })
     };
     
     return {
@@ -120,6 +132,17 @@ const getFetchOptions = (options = {}) => {
   return options;
 };
 
+// When the API rejects what was typed (422), "detail" is a list with one item for each
+// problem. An item also holds what was typed, which can be a phone number: leave it out.
+const describeErrorDetail = (detail) => {
+  if (!Array.isArray(detail)) return detail;
+  return detail.map(({ type, loc, msg }) => {
+    if (type === 'value_error') return msg.replace(/^Value error, /, '');  // the API's own words: they name the field
+    const field = String(loc?.at(-1) ?? '').replaceAll('_', ' ');
+    return field ? `${field}: ${msg}` : msg;
+  }).join('. ');
+};
+
 const handleApiResponse = async (response) => {
   if (!response.ok) {
     let errorMessage = 'Server error';
@@ -127,10 +150,14 @@ const handleApiResponse = async (response) => {
     let errorDetail = null;
     try {
       const errorData = await response.json();
+      if (errorData.code === 'ADMIN_LOGIN_REQUIRED') {
+        // The admin shell listens for this and shows the sign-in form again
+        window.dispatchEvent(new CustomEvent('bttc-admin-login-required'));
+      }
       // FastAPI returns errors as {"detail": "..."}; check it first so API messages
       // (e.g. "An OPEN event for this type and date already exists.") reach the user
       // instead of the generic fallback.
-      errorMessage = errorData.detail || errorData.message || errorData.error || errorMessage;
+      errorMessage = describeErrorDetail(errorData.detail) || errorData.message || errorData.error || errorMessage;
       // Ticket 28 Q2: the machine-readable `code` used to be read into scope here and
       // then dropped on the floor. `error.response` cannot carry it -- `.json()` above
       // has already drained the stream, so `error.response.json()` rejects downstream --
@@ -154,6 +181,115 @@ const handleApiResponse = async (response) => {
   } catch (jsonError) {
     throw new Error('Invalid response from server. Please try again.');
   }
+};
+
+// ---- Requests with a time limit ----
+// fetch has none. If a phone sleeps or changes network, a request may never end, and
+// a page or dialog that waits for it would be stuck until it is reloaded.
+const REQUEST_TIMEOUT = 15 * 1000;
+
+const startRequest = () => {
+  const controller = new AbortController();
+  const limit = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  return {
+    signal: controller.signal,  // pass this to fetch
+    cancel: () => controller.abort(),
+    done: () => clearTimeout(limit)
+  };
+};
+
+// Registers, unregisters or signs up a player. A refusal is thrown, with the API's `code`.
+// An API older than League Manager refused with "success": false in a 200 instead; that is
+// thrown too, so the order in which the site and the API are released doesn't matter.
+const postChange = async (path, payload) => {
+  const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
+  const request = startRequest();
+  try {
+    const response = await fetch(`${apiUrl}${path}`, getFetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: request.signal
+    }));
+    const result = await handleApiResponse(response);
+    if (result?.success === false) {
+      const error = new Error(result.message || `The ${path.split('/').pop()} request was refused`);
+      error.refusal = result.message || null;
+      error.response = response;
+      throw error;
+    }
+    return result;
+  } finally {
+    request.done();
+  }
+};
+
+// Why postChange failed. Unless the API refused the request (4xx), nobody knows whether
+// it was carried out: only the answer may have been lost, or it may still be running.
+// DB_BUSY is the exception: the API sends it only when nothing was saved.
+const getChangeError = (error, change, howToCheck) => {
+  if (error?.refusal) return error.refusal;
+  if (error?.response?.status < 500 || error?.code === 'DB_BUSY') return getWireErrorMessage(error, change);
+  return `We did not get an answer from the server. Your ${change} may have gone through, so please ${howToCheck} before you retry. If this keeps happening, ${getSupportContact()}.`;
+};
+
+// ---- Dialogs ----
+// Use as `v-modal` on a <dialog v-if="...">. The browser then keeps the keyboard
+// and screen readers inside it, and returns focus to where it was on closing.
+const modalDirective = {
+  mounted: (el) => el.showModal(),
+  // Focus is lost when the focused button is disabled or replaced
+  updated: (el) => {
+    if (!el.contains(document.activeElement) || document.activeElement === el) {
+      (el.querySelector('.dialog-buttons button:last-child:not(:disabled)') || el).focus();
+    }
+  },
+  beforeUnmount: (el) => el.close()
+};
+
+// ---- Registration schedule ----
+// The API decides when registration is open. Its capacity response carries the
+// opening hours and its own clock, so a wrong clock on the visitor's device
+// doesn't matter.
+
+const getClubTimezone = () => (typeof ENV !== 'undefined' && ENV.TIMEZONE) || 'America/Los_Angeles';
+
+const readSchedule = (capacityData) => ({
+  registrationOpen: !!(capacityData.registration_open ?? capacityData.event_open),
+  eventOpen: !!capacityData.event_open,  // false when the event is over, or was called off
+  opensAt: Date.parse(capacityData.registration_opens_at) || null,
+  closesAt: Date.parse(capacityData.registration_closes_at) || null,
+  clockOffset: capacityData.server_time ? Date.parse(capacityData.server_time) - Date.now() : 0
+});
+
+const serverNow = (schedule) => Date.now() + (schedule?.clockOffset || 0);
+
+// How long a page may wait before asking the API again: until registration next
+// opens or closes, but never longer than `longest`
+const timeToNextCheck = (schedule, longest) => {
+  const now = serverNow(schedule);
+  const changes = [schedule?.opensAt, schedule?.closesAt].filter((time) => time > now).map((time) => time - now);
+  return Math.max(1000, Math.min(...changes, longest));
+};
+
+const formatClubTime = (time) => new Date(time).toLocaleString('en-US', {
+  timeZone: getClubTimezone(),
+  weekday: 'long',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short'
+});
+
+// The roster is shown from when registration opens until the end of the day it closes
+const isRosterVisible = (schedule) => {
+  if (!schedule) return false;
+  if (!schedule.opensAt || !schedule.closesAt) return schedule.registrationOpen;
+  const clubDate = (time) => new Date(time).toLocaleDateString('en-CA', { timeZone: getClubTimezone() });
+  const now = serverNow(schedule);
+  return now >= schedule.opensAt && clubDate(now) <= clubDate(schedule.closesAt);
 };
 
 const validatePhone = (phone) => {

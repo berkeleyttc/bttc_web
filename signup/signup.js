@@ -1,7 +1,10 @@
 // BTTC Player Signup
-// Utilities loaded from bttc-utils.js: getErrorMessage, getWireErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, formatPhoneNumber
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, formatPhoneNumber, postChange, getChangeError
 
 const { createApp, ref, reactive, computed, onMounted, nextTick, watch } = Vue;
+
+// Shown when a signup gets no answer. Looking up the phone number there finds the account if it exists
+const HOW_TO_CHECK_SIGNUP = 'look up your phone number on the Round Robin Registration page';
 
 const PlayerSearch = {
   emits: ['players-found', 'search-error'],
@@ -90,7 +93,7 @@ const PlayerSearch = {
       <h1>Complete Your Player Profile</h1>
       <p class="subtitle">Returning players find yourself in our system and complete your player signup</p>
       
-      <div class="search-type">
+      <div class="search-type" role="radiogroup" aria-label="Search by">
         <label>
           <input type="radio" v-model="searchType" value="lastname" /> Search by Last Name
         </label>
@@ -107,6 +110,7 @@ const PlayerSearch = {
             :pattern="searchType === 'bttcid' ? '[0-9]*' : undefined"
             v-model="searchInput"
             :placeholder="searchPlaceholder"
+            :aria-label="searchType === 'bttcid' ? 'BTTC ID' : 'Last name'"
             required 
             :disabled="isSearching"
             @input="handleInput"
@@ -148,9 +152,11 @@ const PlayerResults = {
     <div class="result">
       <div class="info">Click on your name to complete your player signup:</div>
       
-      <div 
+      <button 
         v-for="player in players"
         :key="player.bttc_id"
+        type="button"
+        :disabled="player.already_signed_up"
         class="player-result"
         :class="{ 'selected': player.already_signed_up, 'already-signed-up': player.already_signed_up }"
         @click="selectPlayer(player)"
@@ -160,7 +166,7 @@ const PlayerResults = {
         <div v-if="player.already_signed_up" class="player-signed-up">
           ✓ Already signed up
         </div>
-      </div>
+      </button>
     </div>
   `
 };
@@ -202,6 +208,7 @@ const PlayerDialog = {
     };
 
     const handleClose = () => {
+      if (isSubmitting.value) return;  // Wait for the result
       phoneNumber.value = '';
       email.value = '';
       clearValidationErrors();
@@ -268,13 +275,17 @@ const PlayerDialog = {
     };
   },
   template: `
-    <div 
+    <dialog 
+      v-if="show"
+      v-modal
       class="dialog-overlay" 
-      :class="{ 'show': show }"
+      aria-labelledby="signup-dialog-title"
       @click="handleClose"
+      @keydown.esc.prevent="handleClose"
+      @cancel.prevent="handleClose"
     >
       <div class="dialog-box" @click.stop>
-        <div class="dialog-title">Complete Your Information</div>
+        <div id="signup-dialog-title" class="dialog-title" role="heading" aria-level="2" tabindex="-1" autofocus>Complete Your Information</div>
         
         <div class="player-info" v-if="player">
           <strong>{{ player.first_name }} {{ player.last_name }}</strong><br>
@@ -282,17 +293,11 @@ const PlayerDialog = {
         </div>
 
         <!-- Success Message -->
-        <div v-if="successMessage" class="dialog-message dialog-message-success">
+        <div v-if="successMessage" class="dialog-message dialog-message-success" role="status">
           <span class="message-icon">✓</span>
           <div class="message-text">
             <div>{{ successMessage }}</div>
           </div>
-        </div>
-
-        <!-- Error Message -->
-        <div v-if="errorMessage" class="dialog-message dialog-message-error">
-          <span class="message-icon">✗</span>
-          <span class="message-text">{{ errorMessage }}</span>
         </div>
 
         <form v-if="!successMessage" @submit.prevent="handleSubmit">
@@ -314,7 +319,7 @@ const PlayerDialog = {
               />
             </div>
             <div class="help-text">Enter 10-digit US phone number</div>
-            <div v-if="phoneError" class="validation-error">{{ phoneError }}</div>
+            <div v-if="phoneError" class="validation-error" role="alert">{{ phoneError }}</div>
           </div>
 
           <div class="form-group">
@@ -326,7 +331,13 @@ const PlayerDialog = {
               placeholder="e.g., john@example.com" 
               :disabled="isSubmitting"
             />
-            <div v-if="emailError" class="validation-error">{{ emailError }}</div>
+            <div v-if="emailError" class="validation-error" role="alert">{{ emailError }}</div>
+          </div>
+
+          <!-- Error Message -->
+          <div v-if="errorMessage" class="dialog-message dialog-message-error" role="alert">
+            <span class="message-icon">✗</span>
+            <span class="message-text">{{ errorMessage }}</span>
           </div>
 
           <div class="dialog-buttons">
@@ -362,7 +373,7 @@ const PlayerDialog = {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   `
 };
 
@@ -649,7 +660,7 @@ const NewPlayerForm = {
               required 
               :disabled="isSubmitting"
             />
-            <div v-if="firstNameError" class="validation-error">{{ firstNameError }}</div>
+            <div v-if="firstNameError" class="validation-error" role="alert">{{ firstNameError }}</div>
           </div>
 
           <div class="form-group">
@@ -662,7 +673,7 @@ const NewPlayerForm = {
               required 
               :disabled="isSubmitting"
             />
-            <div v-if="lastNameError" class="validation-error">{{ lastNameError }}</div>
+            <div v-if="lastNameError" class="validation-error" role="alert">{{ lastNameError }}</div>
           </div>
 
           <div class="form-group">
@@ -683,7 +694,7 @@ const NewPlayerForm = {
               />
             </div>
             <div class="help-text">Enter 10-digit US phone number</div>
-            <div v-if="phoneError" class="validation-error">{{ phoneError }}</div>
+            <div v-if="phoneError" class="validation-error" role="alert">{{ phoneError }}</div>
           </div>
 
           <div class="form-group">
@@ -695,7 +706,7 @@ const NewPlayerForm = {
               placeholder="e.g., john@example.com" 
               :disabled="isSubmitting"
             />
-            <div v-if="emailError" class="validation-error">{{ emailError }}</div>
+            <div v-if="emailError" class="validation-error" role="alert">{{ emailError }}</div>
           </div>
 
           <button type="button" @click="handleNext" class="btn-next">
@@ -710,9 +721,9 @@ const NewPlayerForm = {
             <p class="help-text">This helps us assign you an appropriate starting rating.</p>
           </div>
 
-          <div v-if="ratingMethodError" class="validation-error" style="margin-bottom: 1rem;">{{ ratingMethodError }}</div>
+          <div v-if="ratingMethodError" class="validation-error" role="alert" style="margin-bottom: 1rem;">{{ ratingMethodError }}</div>
 
-          <div class="rating-method-options">
+          <div class="rating-method-options" role="radiogroup" aria-label="Your table tennis experience">
             <label class="rating-method-option">
               <input type="radio" name="ratingMethod" value="novice" v-model="ratingMethod" />
               <div class="option-content">
@@ -793,7 +804,7 @@ const NewPlayerForm = {
                 :disabled="isSubmitting"
               />
               <div class="help-text">Enter a rating between 100 and 2500</div>
-              <div v-if="manualRatingError" class="validation-error">{{ manualRatingError }}</div>
+              <div v-if="manualRatingError" class="validation-error" role="alert">{{ manualRatingError }}</div>
             </div>
 
             <div class="info">
@@ -818,11 +829,11 @@ const NewPlayerForm = {
             <p class="help-text">For each question, select the highest statement that's fully true for you.</p>
           </div>
 
-          <div v-if="surveyError" class="validation-error" style="margin-bottom: 1rem;">{{ surveyError }}</div>
+          <div v-if="surveyError" class="validation-error" role="alert" style="margin-bottom: 1rem;">{{ surveyError }}</div>
 
           <!-- Question A -->
-          <div class="survey-question">
-            <h3>A. Playing Experience & Results</h3>
+          <div class="survey-question" role="radiogroup" aria-labelledby="survey-A">
+            <h3 id="survey-A">A. Playing Experience & Results</h3>
             <label class="radio-option">
               <input type="radio" name="surveyA" value="A0" v-model="surveyA" />
               <span>I mostly play casually with friends/family; I've never played in a club or league.</span>
@@ -842,8 +853,8 @@ const NewPlayerForm = {
           </div>
 
           <!-- Question B -->
-          <div class="survey-question">
-            <h3>B. Rally & Consistency</h3>
+          <div class="survey-question" role="radiogroup" aria-labelledby="survey-B">
+            <h3 id="survey-B">B. Rally & Consistency</h3>
             <label class="radio-option">
               <input type="radio" name="surveyB" value="B0" v-model="surveyB" />
               <span>I struggle to keep more than a few balls on the table in a rally.</span>
@@ -863,8 +874,8 @@ const NewPlayerForm = {
           </div>
 
           <!-- Question C -->
-          <div class="survey-question">
-            <h3>C. Spin & Serves</h3>
+          <div class="survey-question" role="radiogroup" aria-labelledby="survey-C">
+            <h3 id="survey-C">C. Spin & Serves</h3>
             <label class="radio-option">
               <input type="radio" name="surveyC" value="C0" v-model="surveyC" />
               <span>My serves are mostly flat; I don't really control spin.</span>
@@ -884,8 +895,8 @@ const NewPlayerForm = {
           </div>
 
           <!-- Question D -->
-          <div class="survey-question">
-            <h3>D. Receive, Spin Handling & Tactics</h3>
+          <div class="survey-question" role="radiogroup" aria-labelledby="survey-D">
+            <h3 id="survey-D">D. Receive, Spin Handling & Tactics</h3>
             <label class="radio-option">
               <input type="radio" name="surveyD" value="D0" v-model="surveyD" />
               <span>I find it very difficult to return spin serves or spinny shots; many of my returns go long or into the net.</span>
@@ -905,8 +916,8 @@ const NewPlayerForm = {
           </div>
 
           <!-- Question E -->
-          <div class="survey-question">
-            <h3>E. Footwork & Match Play</h3>
+          <div class="survey-question" role="radiogroup" aria-labelledby="survey-E">
+            <h3 id="survey-E">E. Footwork & Match Play</h3>
             <label class="radio-option">
               <input type="radio" name="surveyE" value="E0" v-model="surveyE" />
               <span>I mostly stand in one spot; I often get caught reaching or out of position.</span>
@@ -1084,29 +1095,16 @@ const PlayerSignupApp = {
 
       try {
         // Make API call to complete player signup
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/player/signup`;
+        await postChange('/player/signup', payload);  // Throws when it is refused
 
-        const fetchOptions = getFetchOptions({
-          method: 'POST',
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-
-        const response = await fetch(url, fetchOptions);
-        // The body is not read: the 200 carries only a message this page does not
-        // use, and a refusal is thrown. The await is what throws.
-        await handleApiResponse(response);
-
-        // Ticket 28 Q2: a 200 IS the success signal. ALREADY_SIGNED_UP arrives as a 409
-        // and is thrown by handleApiResponse, so it lands in the catch below.
         // NOTE: handleDialogClose derives `wasSuccessful` from the truthiness of
         // dialogSuccessMessage and redirects on it, so this must stay the only place
         // that sets it.
         dialogSuccessMessage.value = 'Signup completed successfully!';
         // Don't close dialog - let user see success message and click Close
       } catch (err) {
-        dialogErrorMessage.value = getWireErrorMessage(err, 'signup');
+        // Network error or other exception
+        dialogErrorMessage.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
       } finally {
         // Always reset submitting state (re-enable form)
         setSubmitting(false);
@@ -1147,27 +1145,20 @@ const PlayerSignupApp = {
       }
 
       try {
-        const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
-        const url = `${apiUrl}/player/signup`;
+        await postChange('/player/signup', payload);  // Throws when it is refused
 
-        const fetchOptions = getFetchOptions({
-          method: 'POST',
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-
-        const response = await fetch(url, fetchOptions);
-        // The body is not read: the 200 carries only a message this page does not
-        // use, and a refusal is thrown. The await is what throws.
-        await handleApiResponse(response);
-
-        // Ticket 28 Q2: see handleDialogSubmit -- a refusal is thrown, not returned.
         // Success: Show success message and prompt to register
         successMessage.value = `Account created successfully! Welcome, ${firstName}!`;
       } catch (err) {
-        error.value = getWireErrorMessage(err, 'account creation');
+        error.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
       } finally {
         setSubmitting(false);
+      }
+
+      if (error.value) {
+        // It appears below the form, which on a phone can be off the screen
+        await nextTick();
+        document.querySelector('.result .error')?.scrollIntoView({ block: 'center' });
       }
     };
 
@@ -1201,7 +1192,7 @@ const PlayerSignupApp = {
       <a v-if="!successMessage" href="../registration/" class="back-link">← Back to Round Robin Registration</a>
       
       <div v-if="successMessage">
-        <div class="success">
+        <div class="success" role="status">
           {{ successMessage }}
         </div>
         <a href="../registration/" class="registration-link-button">
@@ -1212,7 +1203,7 @@ const PlayerSignupApp = {
 
       <template v-else>
         <!-- Mode selector -->
-        <div class="search-type" style="margin-bottom: 2rem;">
+        <div class="search-type" style="margin-bottom: 2rem;" role="radiogroup" aria-label="Player type">
           <label>
             <input type="radio" v-model="signupMode" value="returning" /> Returning Player
           </label>
@@ -1229,7 +1220,7 @@ const PlayerSignupApp = {
           />
 
           <div v-if="error" class="result">
-            <div class="error">{{ error }}</div>
+            <div class="error" role="alert">{{ error }}</div>
           </div>
 
           <player-results 
@@ -1249,7 +1240,7 @@ const PlayerSignupApp = {
           />
 
           <div v-if="error" class="result">
-            <div class="error">{{ error }}</div>
+            <div class="error" role="alert">{{ error }}</div>
           </div>
         </template>
       </template>
@@ -1274,6 +1265,8 @@ const app = createApp({
     // Handle Vue component errors gracefully
   }
 });
+
+app.directive('modal', modalDirective);
 
 // Mount the app
 app.mount('#vue-player-signup-app');

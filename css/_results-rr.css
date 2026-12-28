@@ -129,3 +129,27 @@ h1 {
 /* .num {
 	font-family: monospace;
 } */
+
+/* Phones: the page fits the screen and each group scrolls sideways on its own,
+   with the players' names kept in view. Styled here because published results
+   pages are never edited. Screens only: paper can't scroll, and is as narrow. */
+@media screen and (max-width: 800px) {
+	body {
+		width: auto;
+	}
+
+	.bracket {
+		max-width: 100%;
+		box-sizing: border-box;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.names {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: #fff;
+		box-shadow: 1px 0 #000;
+	}
+}

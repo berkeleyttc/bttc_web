@@ -1,5 +1,5 @@
 /**
- * `api.js` -- the eight gated mutations, the thirty-two-code mirror, and the NO_CHANGES trap.
+ * `api.js` -- the eight gated mutations, the thirty-four-code mirror, and the NO_CHANGES trap.
  *
  * These are the assertions ticket 23 Q14 and ticket 28 turned into requirements, and
  * they are checkable here only because `createClient` takes its `fetch` as an argument.
@@ -150,21 +150,22 @@ describe('the three lock mutations use the BODY, not the query string', () => {
   });
 });
 
-describe('the thirty-two-code mirror of helpers/errors.py', () => {
-  it('holds exactly thirty-two wire codes', () => {
-    // errors.py's REGISTRY is pinned at thirty-two by tests/test_errors_registry.py.
+describe('the thirty-four-code mirror of helpers/errors.py', () => {
+  it('holds exactly thirty-four wire codes', () => {
+    // errors.py's REGISTRY is pinned at thirty-four by tests/test_errors_registry.py.
     // Any later ticket that coins a code adds it to BOTH in the same change.
-    assert.equal(Object.keys(WIRE_CODES).length, 32);
+    assert.equal(Object.keys(WIRE_CODES).length, 34);
   });
 
   it('matches the registry’s status breakdown', () => {
     // Ticket 28 registered thirty, nineteen of them 409s. RESULTS_APPLIED and
-    // GROUP_TABLES_INVALID came from the League Manager review.
+    // GROUP_TABLES_INVALID came from the League Manager review, PHONE_MISMATCH and
+    // WAIVER_REQUIRED from merging `main`.
     const tally = {};
     for (const entry of Object.values(WIRE_CODES)) {
       tally[entry.status] = (tally[entry.status] || 0) + 1;
     }
-    assert.deepEqual(tally, { 409: 21, 404: 3, 401: 3, 403: 1, 503: 2, 500: 1, 200: 1 });
+    assert.deepEqual(tally, { 409: 22, 404: 3, 401: 4, 403: 1, 503: 2, 500: 1, 200: 1 });
   });
 
   it('gives every code an operator remedy that never offers a phone number', () => {

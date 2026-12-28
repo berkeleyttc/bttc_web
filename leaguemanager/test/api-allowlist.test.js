@@ -28,8 +28,13 @@ for (const [name, value] of [['BTTC_API_URL', 'http://api.invalid'], ['BTTC_API_
   process.env[name] = process.env[name] || value;
 }
 
-const { ALLOWED_ROUTES, normalisePath, isAllowed } =
-  require('../../netlify/functions/api.js');
+const { PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES, OPERATOR_CHECKED_HERE,
+        normalisePath, findLeagueManagerRoute } = require('../../netlify/functions/api.js');
+
+// Whether anyone at all may reach the route. Who may is in proxy.test.js and in
+// tests/admin-access.test.js.
+const isAllowed = (method, path) => Object.hasOwn(PUBLIC_ROUTES, `${method} ${path}`)
+  || Object.hasOwn(ADMIN_ROUTES, `${method} ${path}`) || !!findLeagueManagerRoute(method, path);
 
 const P = '/.netlify/functions/api';
 
@@ -50,6 +55,7 @@ const IN_USE_TODAY = [
   // admin/admin.js, admin/audit.js
   ['POST', `${P}/rr/registration/confirm`],
   ['GET', `${P}/rr/registration-audit`],
+  ['POST', `${P}/rr/waitlist/promote`],
   // admin/events.js -- the panel that opens and closes the Friday event
   ['POST', `${P}/events/all`],
   ['POST', `${P}/events/open`],
@@ -127,14 +133,16 @@ test('the four leaked routes are gone from the public internet', () => {
   }
 });
 
-// ------------------------------------------------- what ticket 13 deliberately KEPT open
-test('the accepted bypass stays open, because ticket 13 Q2b decided so', () => {
-  // db/search?role=director -> PUT a known PIN -> login yields an operator session with
-  // no credential. Recorded as F15. Dropping PUT would remove the only route that can
-  // ever change a PIN, for the nine operators and every member. Do not "fix" this here.
-  assert.ok(allowed('GET', `${P}/player/db/search`));
+// ----------------------------------------- what ticket 13 kept open, and main then closed
+test('the member routes League Manager does not call are closed; the one it calls is checked', () => {
+  // Ticket 13 Q2b kept three routes open, and with them F15: db/search?role=director, then
+  // PUT a known PIN, then login gave an operator session with no credential. `main` closed
+  // all three. Only PUT is called by leaguemanager/api.js (it is how a PIN is changed), so
+  // only PUT is open again, and only to a signed-in operator.
+  assert.ok(!allowed('GET', `${P}/player/db/search`));
+  assert.ok(!allowed('DELETE', `${P}/player/1001`));
   assert.ok(allowed('PUT', `${P}/player/1001`));
-  assert.ok(allowed('DELETE', `${P}/player/1001`));
+  assert.ok(OPERATOR_CHECKED_HERE.includes('PUT /player/:n'));
 });
 
 // ------------------------------------------------------------------ the matcher itself
@@ -169,6 +177,10 @@ test('a single-segment wildcard does not swallow extra segments', () => {
   assert.ok(allowed('PUT', `${P}/player/1001`));
   assert.ok(!allowed('PUT', `${P}/player/1001/token`));
   assert.ok(!allowed('PUT', `${P}/player`));
+  // It is a number, so nothing else can stand in for one
+  assert.ok(!allowed('PUT', `${P}/player/signup`));
+  assert.ok(!allowed('POST', `${P}/rr/groups/x/scores`));
+  assert.ok(!allowed('PUT', `${P}/player/%2531`));
 });
 
 test('nothing unlisted gets through, including plausible near-misses', () => {
@@ -186,9 +198,9 @@ test('nothing unlisted gets through, including plausible near-misses', () => {
   }
 });
 
-// Kept by ticket 13 Q2b, and the preview; each has a test of its own above.
+// Each has a test of its own above.
 const TESTED_ALONE = [
-  ['GET', `${P}/player/db/search`], ['PUT', `${P}/player/1001`], ['DELETE', `${P}/player/1001`],
+  ['PUT', `${P}/player/1001`],
   ['GET', `${P}/rr/publish/preview`],
 ];
 
@@ -196,28 +208,25 @@ test('every entry on the list is reached by a path tested here', () => {
   // Removing an entry must turn something red. `/events/update` was on no list, so deleting
   // it would have broken the roster cap with every test green.
   const paths = [...IN_USE_TODAY, ...LEAGUE_MANAGER, ...RESERVED, ...TESTED_ALONE];
-  const hits = (pattern, path) => {
-    const want = pattern.split('/');
-    const got = normalisePath(path).split('/');
-    return want.length === got.length && want.every((s, i) => s[0] === ':' || s === got[i]);
-  };
-  const untested = ALLOWED_ROUTES.filter(([method, pattern]) =>
-    !paths.some(([m, path]) => m === method && hits(pattern, path)));
+  const tested = new Set(paths.flatMap(([method, raw]) => {
+    const path = normalisePath(raw);
+    return [`${method} ${path}`, findLeagueManagerRoute(method, path)];
+  }));
+  const untested = [PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES].flatMap(Object.keys)
+    .filter((route) => !tested.has(route));
   assert.deepStrictEqual(untested, []);
 });
 
-test('the list is well formed', () => {
-  for (const entry of ALLOWED_ROUTES) {
-    assert.strictEqual(entry.length, 2);
-    const [method, pattern] = entry;
-    assert.ok(['GET', 'POST', 'PUT', 'DELETE'].includes(method), method);
-    assert.ok(pattern.startsWith('/'), pattern);
-    assert.ok(!pattern.endsWith('/'), pattern);
+test('the lists are well formed', () => {
+  for (const routes of [PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES]) {
+    for (const [route, queryNames] of Object.entries(routes)) {
+      const [method, pattern, ...rest] = route.split(' ');
+      assert.deepStrictEqual(rest, []);
+      assert.ok(['GET', 'POST', 'PUT', 'DELETE'].includes(method), method);
+      assert.ok(pattern.startsWith('/'), pattern);
+      assert.ok(!pattern.endsWith('/'), pattern);
+      assert.ok(Array.isArray(queryNames), route);
+    }
   }
-  const seen = new Set();
-  for (const [method, pattern] of ALLOWED_ROUTES) {
-    const key = `${method} ${pattern}`;
-    assert.ok(!seen.has(key), `duplicate entry: ${key}`);
-    seen.add(key);
-  }
+  for (const route of OPERATOR_CHECKED_HERE) assert.ok(Object.hasOwn(LEAGUE_MANAGER_ROUTES, route), route);
 });
