@@ -14,7 +14,7 @@ const call = (method, route, options) =>
 
 test('every request the stats pages make is passed on with the API key', async () => {
   const routes = [
-    '/stats/players', '/stats/rating-distribution', '/stats/most-improved', '/stats/tournament/955',
+    '/stats/players', '/stats/rating-distribution', '/stats/most-improved', '/stats/hall-of-fame', '/stats/tournament/955',
     ...['rating-history', 'match-stats', 'top-rated-win', 'matches', 'tournaments', 'vs/Kai%20Z', 'opponents',
       'performance-vs-rating-ranges', 'tournament-calendar'].map((part) => `/stats/player/Bunny%20Lee/${part}`)
   ];
@@ -40,8 +40,10 @@ test('only known query parameters are passed on', async () => {
   await call('GET', '/stats/player/A/matches', { query: { page: '2', page_size: '20', days_back: '180', tournament_id: '5', other: 'x' } });
   await call('GET', '/stats/players', { query: { page: '2' } });
   await call('GET', '/stats/most-improved', { query: { period: '90d', page: '2' } });
+  await call('GET', '/stats/hall-of-fame', { query: { period: '90d', page: '2' } });
   assert.deepEqual(fake.requests.map((r) => r.url),
-    ['/stats/player/A/matches?page=2&page_size=20&days_back=180&tournament_id=5', '/stats/players', '/stats/most-improved?period=90d']);
+    ['/stats/player/A/matches?page=2&page_size=20&days_back=180&tournament_id=5', '/stats/players', '/stats/most-improved?period=90d',
+      '/stats/hall-of-fame']);
 });
 
 test('imports, other methods and altered addresses never reach the API', async () => {
