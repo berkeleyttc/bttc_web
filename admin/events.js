@@ -103,7 +103,8 @@ const EventsPanel = {
         return;
       }
 
-      const priorityRating = Number(form.waitlist_priority_rating);
+      // An emptied box is '', which Number() makes 0: priority for everyone
+      const priorityRating = form.waitlist_priority_rating === '' ? NaN : Number(form.waitlist_priority_rating);
       if (!Number.isInteger(priorityRating) || priorityRating < 0) {
         showError('Waitlist priority rating must be a whole number of zero or more.');
         return;

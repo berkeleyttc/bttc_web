@@ -129,3 +129,19 @@ test('the audit log names a promotion from the waitlist, and can show only those
   await panel.setFilter('WAITLIST_PROMOTE');
   assert.match(page.requests.at(-1).url, /[?&]event_type=WAITLIST_PROMOTE(&|$)/);
 });
+
+test('an event is not opened without a waitlist priority rating, but zero may be chosen', async () => {
+  const page = loadPage(SCRIPTS, { fetch: ({ url }) => ({ body: url.endsWith('/events/all') ? [] : { event_name: 'rr', event_date: '2098-01-03' } }) });
+  const panel = await page.setup('EventsPanel');
+  const opened = () => page.requests.filter((r) => r.url.endsWith('/events/open'));
+  for (const wrong of ['', -1, 1950.5, 'abc']) {  // '' is what an emptied number box gives
+    panel.error.value = null;
+    panel.form.waitlist_priority_rating = wrong;
+    await panel.openEvent();
+    assert.equal(panel.error.value, 'Waitlist priority rating must be a whole number of zero or more.', String(wrong));
+  }
+  assert.equal(opened().length, 0);
+  panel.form.waitlist_priority_rating = 0;
+  await panel.openEvent();
+  assert.equal(opened()[0].body.details.waitlist_priority_rating, 0);
+});
