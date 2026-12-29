@@ -155,6 +155,8 @@ test('a name typed before the players load is applied when they arrive', async (
   assert.ok(!byId('playersListContainer').innerHTML.includes('Sean Wu'));
 });
 
-test('search engines are asked not to list player pages', () => {
-  assert.match(fs.readFileSync(path.join(ROOT, 'stats/player.html'), 'utf8'), /<meta name="robots" content="noindex">/);
+test('search engines are asked not to list the pages with player names', () => {
+  for (const page of ['index', 'player', 'tournament']) {
+    assert.match(fs.readFileSync(path.join(ROOT, `stats/${page}.html`), 'utf8'), /<meta name="robots" content="noindex">/);
+  }
 });
