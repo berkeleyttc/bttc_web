@@ -48,6 +48,7 @@ import { nameKey, compareNameKeys } from '../draw.js';
 // them -- this module imports `window.Vue` and cannot be loaded there. See member-form.js.
 import {
   AGE_OPTIONS, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
+  phoneProblem,
   shownRating,
 } from '../member-form.js';
 import { owesFee } from '../print.js';
@@ -253,6 +254,9 @@ export const RosterTab = {
 
     const ratingHint = computed(() => ratingProblem(form.latest_rating));
 
+    const phoneHint = computed(() => phoneProblem(form.phone_number,
+      mode.value === 'edit' ? selectedMember.value : null));
+
     /** The sign-up rating the empty Rating box stands for, or null. */
     const signUpRating = computed(() => {
       if (mode.value !== 'edit') return null;
@@ -265,7 +269,7 @@ export const RosterTab = {
 
     async function saveMember() {
       const id = selectedId.value;
-      const { fields, cached } = memberUpdate(form);
+      const { fields, cached } = memberUpdate(form, selectedMember.value);
       const ok = await run(() => api.updateMember(id, fields));
       if (!ok) return;
       // Cleared on success as well as by `editFormFor`, so a PIN never outlives the save
@@ -469,7 +473,8 @@ export const RosterTab = {
       query, results, searchNote, RESULT_CAP,
       session, members, isReadOnly, busy, banner,
       selectedId, selectedMember, selectedRosterRow, selectedWaitlistRow,
-      mode, form, duplicates, pinHint, ratingHint, signUpRating, unchanged, AGE_OPTIONS, PAYMENT_METHODS,
+      mode, form, duplicates, pinHint, ratingHint, phoneHint, signUpRating, unchanged,
+      AGE_OPTIONS, PAYMENT_METHODS,
       ADD_CHOICES, addMethod, addButton,
       capDraft,
       select, startCreate, startEdit, createMember, saveMember, undelete,
@@ -623,7 +628,8 @@ export const RosterTab = {
         </div>
         <div class="lm-row2">
           <div class="field"><label>Phone</label>
-            <input class="input" v-model="form.phone_number" inputmode="tel" /></div>
+            <input class="input" v-model="form.phone_number" inputmode="tel" />
+            <p v-if="phoneHint" class="text-muted">{{ phoneHint }}</p></div>
           <div class="field"><label>Rating</label>
             <input class="input" v-model="form.latest_rating" inputmode="numeric" />
             <p v-if="ratingHint" class="text-muted">{{ ratingHint }}</p>
@@ -667,11 +673,11 @@ export const RosterTab = {
         </div>
 
         <div class="lm-row2" style="margin-top:12px">
-          <!-- Save is blocked while the PIN or the rating is unusable. The duplicate warning above
+          <!-- Save is blocked while the PIN, the rating or the phone is unusable. The duplicate warning above
                never blocks anything (ticket 21 Q7) and this does, because a bad name is
                a judgement call and a bad PIN is a lockout with no error to read. -->
           <button class="btn btn-primary" type="button"
-                  :disabled="isReadOnly || busy || !!pinHint || !!ratingHint"
+                  :disabled="isReadOnly || busy || !!pinHint || !!ratingHint || !!phoneHint"
                   @click="mode === 'create' ? createMember() : saveMember()">
             {{ mode === 'create' ? 'Create member' : 'Save' }}
           </button>

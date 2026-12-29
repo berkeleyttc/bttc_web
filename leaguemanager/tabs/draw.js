@@ -565,14 +565,21 @@ export const DrawTab = {
     const bannerNeedsRefresh = computed(() => !!banner.value
       && STALE_ROSTER.includes(banner.value.code));
 
-    /** The hand-moves and the typed solution stay; the draw recomputes around them. */
+    /**
+     * The hand-moves and the typed solution stay; the draw recomputes around them. A refusal
+     * that needs this keeps its banner, and its Refresh, until a read works.
+     */
     async function refreshRoster() {
+      const refused = bannerNeedsRefresh.value ? banner.value : null;
       refreshing.value = true;
-      banner.value = null;
+      if (refused) refused.note = null;
+      else banner.value = null;
       try {
         applySession(await api.getSession(eventId.value));
+        banner.value = null;
       } catch (err) {
-        banner.value = errorOf(err);
+        if (refused) refused.note = errorOf(err).text;
+        else banner.value = errorOf(err);
       } finally {
         refreshing.value = false;
       }
@@ -947,6 +954,7 @@ export const DrawTab = {
         <span class="lm-who">
           {{ banner.text }}
           <span v-if="banner.remedy"><br />{{ banner.remedy }}</span>
+          <span v-if="banner.note"><br />{{ banner.note }}</span>
         </span>
         <span v-if="banner.code" class="lm-code">{{ banner.code }}</span>
         <button v-if="bannerNeedsRefresh" class="btn btn-secondary" type="button" :disabled="refreshing"

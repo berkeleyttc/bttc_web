@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 
 import {
   UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
-  shownRating, copyRatings,
+  phoneProblem, shownRating, copyRatings,
 } from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
@@ -159,6 +159,40 @@ describe('blank means unchanged, and the screen agrees', () => {
     assert.deepEqual(leftUnchanged(editFormFor(row), row), { email: false, rating: false });
     const none = { ...row, email: 'NA', latest_rating: null };
     assert.deepEqual(leftUnchanged(editFormFor(none), none), { email: false, rating: false });
+  });
+});
+
+describe('the phone number the desk may type', () => {
+  const stored = (phone_number) => ({ ...editFormFor({}), user_id: 8, phone_number });
+
+  it('is ten digits, however they are written', () => {
+    for (const good of ['5105550199', '(510) 555-0199', ' 510.555.0199 ']) {
+      assert.equal(phoneProblem(good, null), null, good);
+    }
+    for (const bad of ['', '555', '510555019', '1-510-555-0199', 'none', null, undefined]) {
+      assert.match(phoneProblem(bad, null), /exactly ten digits/, String(bad));
+      assert.match(phoneProblem(bad, stored('5105550199')), /exactly ten digits/, String(bad));
+    }
+  });
+
+  it('cannot start with 0, which the server drops before it counts', () => {
+    assert.match(phoneProblem('0510555019', null), /cannot start with 0/);
+  });
+
+  it('is not judged or sent while it is what the member already has', () => {
+    for (const odd of ['', null, '555', '+1 (510) 555-0142']) {
+      const member = stored(odd);
+      const form = editFormFor(member);
+      assert.equal(phoneProblem(form.phone_number, member), null, String(odd));
+      const { fields, cached } = memberUpdate(form, member);
+      assert.equal(fields.phoneNumber, null);
+      assert.equal('phone_number' in cached, false);
+    }
+    assert.match(phoneProblem('5551', stored('555')), /exactly ten digits/);
+    const { fields, cached } = memberUpdate(
+      { ...editFormFor(stored('555')), phone_number: '(510) 555-0199' }, stored('555'));
+    assert.equal(fields.phoneNumber, '(510) 555-0199');
+    assert.equal(cached.phone_number, '5105550199');
   });
 });
 

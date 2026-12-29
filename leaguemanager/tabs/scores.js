@@ -473,8 +473,11 @@ export const ScoresTab = {
         <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
         <span v-if="banner[cur].code" class="lm-code">{{ banner[cur].code }}</span>
         <button v-for="a in banner[cur].actions" :key="a" class="btn btn-secondary"
-                type="button" :disabled="scoring.reloading || scoring.saving"
+                type="button" :disabled="a === 'Retry' ? held() : scoring.reloading || scoring.saving"
                 @click="bannerAction(a, banner[cur].group)">{{ a }}</button>
+        <!-- Read-only, the reason is the same one as beside Submit. -->
+        <span v-if="isReadOnly && banner[cur].actions.includes('Retry')"
+              class="lm-reason">{{ submitReason }}</span>
       </div>
 
       <!-- The staircase by ordinal: the same shape, in the same order, as the printed

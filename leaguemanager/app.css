@@ -470,6 +470,14 @@
 	align-items: start;
 }
 
+/* A phone has no room beside the 380px, and the draw's card shrank to nothing. One column
+   there, with the table scrolling inside its card. */
+@media (max-width: 600px) {
+	#lm-app .lm-draw {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 /* The solution summary block, `League Manager.dc.html:335`: monospace, pre-wrapped and
    scrolling, because the enumerator lists up to 35 (`MAX_SOLUTIONS_LISTED`). */
 #lm-app .lm-solutions {

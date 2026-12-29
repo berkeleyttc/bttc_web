@@ -142,21 +142,42 @@ export function ratingProblem(raw) {
   return Number(typed) < 100 ? 'Ratings start at 100.' : null;
 }
 
+/** An edit whose phone box holds what the member has. The server keeps a phone it is not sent. */
+const samePhone = (raw, member) => !!member
+  && String(raw ?? '').trim() === String(member.phone_number ?? '').trim();
+
+/**
+ * What is wrong with the phone number as typed, or `null`. `member` is the one being edited,
+ * and `null` for a new one. A stored number that breaks the rule is no problem until it is
+ * changed, so that the rest of the record can still be saved.
+ *
+ * `UpdatePlayerRequest.validate_phone` turns the digits into a number first, so a leading
+ * zero is lost and refused, as for the PIN.
+ */
+export function phoneProblem(raw, member) {
+  if (samePhone(raw, member)) return null;
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (digits.length !== 10) return 'A phone number is exactly ten digits.';
+  return digits[0] === '0' ? 'A phone number cannot start with 0.' : null;
+}
+
 /**
  * The edit form, as what to send and what to show once it lands.
  *
  * **Blank means unchanged**, for the email and the rating as for the PIN: the server keeps
  * a field it was not sent, and this app has no way to clear one. So `cached`, the patch for
- * the member row on screen, leaves out whatever `fields` did.
+ * the member row on screen, leaves out whatever `fields` did. So does a phone number that is
+ * still `member`'s: see `phoneProblem`.
  */
-export function memberUpdate(form) {
+export function memberUpdate(form, member) {
+  const phoneNumber = samePhone(form.phone_number, member) ? null : form.phone_number;
   const email = form.email.trim() || null;
   const typed = String(form.latest_rating).trim();
   const rating = typed === '' ? null : Number(typed);
   const fields = {
     firstName: form.first_name.trim(),
     lastName: form.last_name.trim(),
-    phoneNumber: form.phone_number,
+    phoneNumber,
     email,
     latestRating: rating,
     ageStatus: form.age_status,
@@ -165,9 +186,9 @@ export function memberUpdate(form) {
   const cached = {
     first_name: fields.firstName,
     last_name: fields.lastName,
-    phone_number: form.phone_number.replace(/\D/g, ''),
     age_status: form.age_status,
   };
+  if (phoneNumber !== null) cached.phone_number = phoneNumber.replace(/\D/g, '');
   if (email !== null) cached.email = email;
   if (rating !== null) cached.latest_rating = rating;
   return { fields, cached };
