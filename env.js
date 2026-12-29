@@ -49,6 +49,6 @@ const ENV = {
   
   // Registration Control
   // If true, registration is closed regardless of schedule (priority: DEV_OVERRIDE > REGISTRATION_CLOSED > the API)
-  REGISTRATION_CLOSED: true
+  REGISTRATION_CLOSED: false
 };
 
