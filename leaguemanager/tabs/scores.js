@@ -460,8 +460,8 @@ export const ScoresTab = {
       <!-- Whichever group is open: no other save goes out before this one ends. -->
       <div class="lm-banner" v-if="scoring.slow">
         <span class="lm-who"><b>No answer yet for Group {{ scoring.slow }}</b> — the scores are
-          kept on this device. If this does not end, reload the page, then submit the groups
-          still marked unsaved.</span>
+          kept in this tab. If this does not end, reload the page (choose Reload if the browser
+          asks), then submit the groups still marked unsaved.</span>
       </div>
 
       <!-- Failures land on the group that failed, inline, draft intact and editable.
