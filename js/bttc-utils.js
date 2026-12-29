@@ -351,7 +351,8 @@ const validateToken = (token) => {
 const formatPhoneNumber = (phoneString) => {
   // Remove all non-numeric characters. The API returns phone_number as an
   // integer on some endpoints, so coerce instead of assuming a string.
-  const cleaned = String(phoneString ?? '').replace(/\D/g, '').slice(0, 10);
+  // The country code goes before the cut to 10 digits, or the last digit would.
+  const cleaned = String(phoneString ?? '').replace(/\D/g, '').replace(/^1(?=\d{10})/, '').slice(0, 10);
   
   // Format as xxx-xxx-xxxx
   if (cleaned.length <= 3) {
@@ -361,6 +362,45 @@ const formatPhoneNumber = (phoneString) => {
   } else {
     return `${cleaned.slice(0, 3)}-${cleaned.slice(3, 6)}-${cleaned.slice(6)}`;
   }
+};
+
+// For the input event of a phone number box: puts the dashes back after a change anywhere
+// in the number, keeps the cursor where the person is editing, and returns the new text.
+// `previous` is the text before the change. The box needs :value, not v-model, which
+// would already have replaced it, and no maxlength, which cuts a pasted "+1 (510) ...".
+const editPhoneNumber = (event, previous) => {
+  const box = event.target;
+  const digitsOf = (text) => text.replace(/\D/g, '');
+  const caret = box.selectionStart ?? box.value.length;
+  let before = digitsOf(box.value.slice(0, caret));
+  let after = digitsOf(box.value.slice(caret));
+  const old = digitsOf(previous);
+
+  // Only a dash was deleted, and it comes back: delete the digit behind it instead
+  if (before + after === old && box.value.length < previous.length) {
+    if (event.inputType === 'deleteContentBackward') before = before.slice(0, -1);
+    if (event.inputType === 'deleteContentForward') after = after.slice(1);
+  }
+
+  // No US area code starts with 1, so a 1 entered there is the country code. A 1 that is
+  // first because the digits before it were deleted stays: the person is correcting them.
+  const entered = before.startsWith('1') && !old.startsWith('1');
+  if (entered || /^1\d{10}/.test(before + after)) {
+    if (before) before = before.slice(1); else after = after.slice(1);
+  }
+
+  // In a full box a further digit is refused, instead of pushing out the last one
+  before = before.slice(0, Math.max(0, 10 - after.length));
+
+  const text = formatPhoneNumber(before + after);
+  if (box.value !== text) box.value = text;
+  // Safari would move the focus to a box that is filled in without it
+  if (document.activeElement === box) {
+    const count = before.length;
+    const position = count + (count > 3 ? 1 : 0) + (count > 6 ? 1 : 0);
+    box.setSelectionRange(position, position);
+  }
+  return text;
 };
 
 // Obfuscation decoders.

@@ -1,5 +1,5 @@
 // BTTC Round Robin Registration
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, startRequest, postChange, getChangeError, readSchedule, serverNow, isRosterVisible, formatClubTime
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateToken, formatPhoneNumber, editPhoneNumber, startRequest, postChange, getChangeError, readSchedule, serverNow, isRosterVisible, formatClubTime
 
 const { createApp, ref, computed, onMounted, nextTick, watch } = Vue;
 
@@ -166,9 +166,7 @@ const PlayerLookup = {
     const collapsed = ref(false);     // Whether the search form is minimized/collapsed
 
     const filterPhoneInput = (e) => {
-      // Get current value and remove any non-numeric characters, then format
-      const numericOnly = e.target.value.replace(/\D/g, '');
-      phoneInput.value = formatPhoneNumber(numericOnly);
+      phoneInput.value = editPhoneNumber(e, phoneInput.value);
     };
 
     const handleSubmit = async (e) => {
@@ -350,9 +348,8 @@ const PlayerLookup = {
                 <span class="input-prefix">+1</span>
                 <input 
                   id="phone-lookup"
-                  v-model="phoneInput"
+                  :value="phoneInput"
                   type="tel" 
-                  maxlength="12" 
                   placeholder="xxx-xxx-xxxx" 
                   class="phone-input"
                   :class="{ 'input-loading': isLookingUp, 'input-error': phoneError }"

@@ -51,6 +51,53 @@ test('a phone number is accepted however it is written, and a wrong one says wha
   }
 });
 
+test('a phone number is written with dashes, without its country code', () => {
+  const format = load().component('formatPhoneNumber');
+  for (const [written, shown] of [
+    ['5105550111', '510-555-0111'], [5105550111, '510-555-0111'], ['510555', '510-555'], ['510', '510'], ['', ''], [null, ''],
+    ['+15105550111', '510-555-0111'], ['1 510 555 0111', '510-555-0111'], ['+1 (510) 555-0111', '510-555-0111'], [15105550111, '510-555-0111'],
+    ['105550103', '105-550-103'],  // half corrected, not a country code
+    ['51055501119', '510-555-0111']
+  ]) assert.equal(format(written), shown, String(written));
+});
+
+// A phone box after the browser changed it: "|" is the cursor
+const edit = (previous, now, inputType) => {
+  const caret = now.indexOf('|');
+  const box = {
+    value: now.replace('|', ''), selectionStart: caret,
+    setSelectionRange(start, end) { assert.equal(start, end); this.selectionStart = start; }
+  };
+  const page = load();
+  page.context.document.activeElement = box;
+  const shown = page.component('editPhoneNumber')({ target: box, inputType }, previous);
+  assert.equal(shown, box.value);
+  return `${shown.slice(0, box.selectionStart)}|${shown.slice(box.selectionStart)}`;
+};
+
+test('a change inside a phone number moves neither the other digits nor the cursor', () => {
+  for (const [previous, now, inputType, shown] of [
+    ['510-555-0103', '5|0-555-0103', 'deleteContentForward', '5|05-550-103'],
+    ['505-550-103', '51|05-550-103', 'insertText', '51|0-555-0103'],
+    ['510-555-0103', '|10-555-0103', 'deleteContentBackward', '|105-550-103'],
+    ['510-555-0103', '510|555-0103', 'deleteContentBackward', '51|5-550-103'],
+    ['510-555-0103', '510|555-0103', 'deleteContentForward', '510|-550-103'],
+    ['510-555-0103', '510-59|55-0103', 'insertText', '510-5|55-0103'],
+    ['510-010-3', '510555|-010-3', 'insertFromPaste', '510-555|-0103'],
+    ['', '1|', 'insertText', '|'],
+    ['', '+1 (510) 555-0111|', 'insertFromPaste', '510-555-0111|'],
+    ['', '|+15105550111', undefined, '|510-555-0111']  // autofill that leaves the cursor at the start
+  ]) assert.equal(edit(previous, now, inputType), shown, `${previous} to ${now}`);
+});
+
+test('a phone box that the browser fills in without focus does not take the focus', () => {
+  const page = load();
+  const box = { value: '+15105550111', selectionStart: 12, setSelectionRange: () => assert.fail('Safari would focus the box') };
+  page.context.document.activeElement = null;
+  assert.equal(page.component('editPhoneNumber')({ target: box }, ''), '510-555-0111');
+  assert.equal(box.value, '510-555-0111');
+});
+
 test('an email address needs a name, an @ and a dot', () => {
   const check = load().component('validateEmail');
   assert.equal(check(' ann@example.org ').valid, true);
