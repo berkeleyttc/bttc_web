@@ -28,6 +28,11 @@ function nameFromAddress(prefix) {
     }
 }
 
+/** The API finds a player whatever the capitals in the address, and answers with the stored name */
+function sameName(a, b) {
+    return Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+}
+
 /** Safe in text and in quoted attributes */
 function escapeHtml(text) {
     if (text === null || text === undefined) return '';

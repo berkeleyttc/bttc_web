@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
     <title>Player Statistics</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
@@ -161,14 +162,17 @@
         let allTimeTopRatedWin = null; // Store all-time top-rated win (never changes)
         let allTimeTopRatedWinInfo = null; // Store all-time top-rated win info
 
-        // Each section loads on its own and shows its own error
-        async function loadSection(sectionId, path, show) {
+        // Each section loads on its own and shows its own error. An answer that arrives
+        // after the visitor chose something else is ignored.
+        async function loadSection(sectionId, path, show, isCurrent = () => true) {
             try {
                 const data = await getStats(playerPath + path);
+                if (!isCurrent()) return true;
                 sectionError(sectionId, null);
                 show(data);
                 return true;
             } catch (error) {
+                if (!isCurrent()) return true;
                 console.error(`Error loading ${sectionId}:`, error);
                 sectionError(sectionId, error.message);
                 return false;
@@ -192,6 +196,11 @@
             loadPerformanceChart(chartDaysBack);
             loadSection('matches', '/tournaments', data => {
                 tournaments = data.tournaments || [];
+                if (tournaments.length === 0) {  // every stored player has at least one
+                    document.getElementById('content').style.display = 'none';
+                    showError('Player not found');
+                    return;
+                }
                 populateTournamentDropdown(tournaments);
             }).then(loaded => {
                 if (!loaded) document.getElementById('tournamentSelect').placeholder = '-- Not available --';
@@ -718,13 +727,14 @@
         }
 
         async function loadHeadToHeadMatches(opponentName, page = 1) {
+            h2hCurrentPage = page;
             const path = `/vs/${encodeURIComponent(opponentName)}?page=${page}&page_size=${h2hPageSize}`;
             await loadSection('head-to-head', path, data => {
                 h2hTotalMatches = data.total || 0;
                 h2hTotalPages = data.total_pages || 0;
                 h2hCurrentPage = data.page || page;
                 displayHeadToHeadMatches(data.matches || [], opponentName, data);
-            });
+            }, () => opponentName === selectedOpponent && page === h2hCurrentPage);
         }
 
         function goToH2HPage(page) {
@@ -750,11 +760,11 @@
             if (paginationData) {
                 // Determine which player is player1 and which is player2 in the API response
                 // The API returns player1_wins and player2_wins where player1_name is the first player in the URL
-                if (paginationData.player1_name === playerName) {
+                if (sameName(paginationData.player1_name, playerName)) {
                     // Our player is player1 in the API response
                     playerWins = paginationData.player1_wins || 0;
                     opponentWins = paginationData.player2_wins || 0;
-                } else if (paginationData.player2_name === playerName) {
+                } else if (sameName(paginationData.player2_name, playerName)) {
                     // Our player is player2 in the API response, swap the wins
                     playerWins = paginationData.player2_wins || 0;
                     opponentWins = paginationData.player1_wins || 0;
@@ -796,7 +806,7 @@
             `;
 
             matches.forEach(match => {
-                const isPlayer1 = match.player1_name === playerName;
+                const isPlayer1 = sameName(match.player1_name, playerName);
                 const playerScore = isPlayer1 ? match.player1_score : match.player2_score;
                 const opponentScore = isPlayer1 ? match.player2_score : match.player1_score;
                 const playerRating = isPlayer1 ? match.player1_rating : match.player2_rating;
@@ -805,10 +815,10 @@
                 // Determine winner
                 let resultClass = '';
                 let resultText = (playerScore || opponentScore) ? 'Draw' : 'Not played';
-                if (match.winner_name === playerName) {
+                if (sameName(match.winner_name, playerName)) {
                     resultClass = 'win';
                     resultText = 'Win';
-                } else if (match.winner_name === opponentName) {
+                } else if (sameName(match.winner_name, opponentName)) {
                     resultClass = 'loss';
                     resultText = 'Loss';
                 }
@@ -933,9 +943,10 @@
 
         async function loadMatches(page = 1) {
             currentPage = page;
+            const tournamentId = currentTournamentId;
             let path = `/matches?page=${page}&page_size=${pageSize}`;
-            if (currentTournamentId !== null && currentTournamentId !== undefined) {
-                path += `&tournament_id=${currentTournamentId}`;
+            if (tournamentId !== null && tournamentId !== undefined) {
+                path += `&tournament_id=${tournamentId}`;
             }
             await loadSection('matches', path, data => {
                 totalMatches = data.total || 0;
@@ -943,7 +954,7 @@
                 currentPage = data.page || page;
                 displayMatches(data.matches || []);
                 displayPagination(data);
-            });
+            }, () => tournamentId === currentTournamentId && page === currentPage);
         }
 
         function goToPage(page) {
@@ -980,7 +991,8 @@
 
         async function loadPerformanceChart(daysBack = null) {
             const filter = daysBack ? `?days_back=${daysBack}` : '';
-            await loadSection('performance-chart', '/performance-vs-rating-ranges' + filter, displayPerformanceChart);
+            await loadSection('performance-chart', '/performance-vs-rating-ranges' + filter, displayPerformanceChart,
+                () => daysBack === chartDaysBack);
         }
 
         /** Shows a message in place of a chart; without one, shows the chart again */
@@ -1033,11 +1045,12 @@
 
         async function updateStats(daysBack) {
             const filter = daysBack ? `?days_back=${daysBack}` : '';
+            const isChosen = () => daysBack === chartDaysBack;
             await loadSection('stats', '/match-stats' + filter, stats => {
-                lastStats = stats;
                 if (!daysBack) allTimeStats = stats;
-                displayStats(stats);
-            });
+                if (isChosen()) lastStats = stats;
+                if (lastStats) displayStats(lastStats);
+            }, () => !daysBack || isChosen());  // the headline always needs the all-time numbers
         }
 
         function displayPagination(data) {
@@ -1239,6 +1252,7 @@
         function displayRatingChart(data, daysBack = null) {
             const ctx = document.getElementById('ratingChart').getContext('2d');
             chartMessage('ratingChart', null);
+            document.getElementById('ratingChangeIndicator').innerHTML = '';
 
             if (!data.chart_data || !data.chart_data.labels || data.chart_data.labels.length === 0) {
                 chartMessage('ratingChart', 'No rating history available');
@@ -1588,9 +1602,9 @@
             let losses = 0;
 
             matches.forEach(match => {
-                if (match.winner_name === playerName) {
+                if (sameName(match.winner_name, playerName)) {
                     wins++;
-                } else if (match.winner_name && match.winner_name !== playerName) {
+                } else if (match.winner_name && !sameName(match.winner_name, playerName)) {
                     losses++;
                 }
                 // Draws are ignored
@@ -1633,7 +1647,7 @@
 
                 tournamentMatches.forEach((match) => {
 
-                    const isPlayer1 = match.player1_name === playerName;
+                    const isPlayer1 = sameName(match.player1_name, playerName);
                     const opponent = isPlayer1 ? (match.player2_name || 'Unknown') : (match.player1_name || 'Unknown');
                     const playerScore = isPlayer1 ? (match.player1_score || 0) : (match.player2_score || 0);
                     const opponentScore = isPlayer1 ? (match.player2_score || 0) : (match.player1_score || 0);
@@ -1644,8 +1658,8 @@
                     let isLoss = false;
 
                     if (match.winner_name) {
-                        isWin = match.winner_name === playerName;
-                        isLoss = match.winner_name && match.winner_name !== playerName;
+                        isWin = sameName(match.winner_name, playerName);
+                        isLoss = match.winner_name && !sameName(match.winner_name, playerName);
                     } else {
                         // Fallback: determine from scores
                         if (playerScore > opponentScore) {

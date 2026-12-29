@@ -80,7 +80,7 @@
 
     <script src="/stats/stats.js"></script>
     <script>
-        let allPlayers = [];
+        let allPlayers = null;  // until they are loaded
         let distributionChart = null;
 
         // Load players on page load
@@ -89,7 +89,7 @@
                 const data = await getStats('/players');
 
                 allPlayers = data.players || [];
-                displayPlayers(allPlayers);
+                applySearch();  // the visitor may have typed a name already
                 updateStats(allPlayers.length, data.total_tournaments || 0);
                 document.getElementById('loading').style.display = 'none';
 
@@ -434,16 +434,18 @@
         }
 
         // Search functionality
-        document.getElementById('playerSearch').addEventListener('input', (e) => {
-            const searchTerm = e.target.value.trim().toLowerCase();
+        function applySearch() {
+            const searchTerm = document.getElementById('playerSearch').value.trim().toLowerCase();
             document.getElementById('main').classList.toggle('is-searching', searchTerm !== '');
+            if (!allPlayers) return;
             const filtered = allPlayers.filter(player =>
                 player.name.toLowerCase().includes(searchTerm)
             );
             // displayPlayers will sort by ranking automatically
             displayPlayers(filtered);
             resizeChart();
-        });
+        }
+        document.getElementById('playerSearch').addEventListener('input', applySearch);
 
         document.querySelectorAll('#mostImproved .timeline-btn').forEach(button =>
             button.addEventListener('click', () => {
