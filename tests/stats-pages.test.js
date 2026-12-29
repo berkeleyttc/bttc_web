@@ -12,6 +12,7 @@ const createElement = () => {
   const children = {};
   const classes = new Set();
   const listeners = {};
+  const attributes = {};
   const element = {
     innerHTML: '', textContent: '', value: '', style: {}, dataset: {}, placeholder: '', offsetHeight: 0,
     classList: {
@@ -19,18 +20,21 @@ const createElement = () => {
       toggle: (name, on) => (on ? classes.add(name) : classes.delete(name))
     },
     addEventListener: (type, run) => { listeners[type] = run; },
-    fire: (type) => listeners[type]({ target: element }),
+    fire: (type, event) => listeners[type]({ target: element, preventDefault() {}, ...event }),
     querySelector: (selector) => children[selector] || null,
     querySelectorAll: () => [],
     appendChild: (child) => { if (child.className) children[`.${child.className.split(' ').pop()}`] = child; },
-    setAttribute() {}, getAttribute: () => null, remove() {}, focus() {}, getContext: () => ({})
+    setAttribute: (name, value) => { attributes[name] = String(value); }, getAttribute: (name) => attributes[name] ?? null,
+    remove() {}, focus() {}, getContext: () => ({})
   };
   return element;
 };
 
-/** `respond(path)` returns the JSON of a request, or a promise of it */
+/** `respond(path)` returns the JSON of a request, or a promise of it. If it throws, the request fails. */
 const openPage = async (file, address, respond) => {
   const elements = {};
+  const addresses = [];
+  const [pathname, search] = address.split('?');
   const byId = (id) => {
     if (!elements[id]) {
       elements[id] = createElement();
@@ -40,8 +44,8 @@ const openPage = async (file, address, respond) => {
   };
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} }, URLSearchParams,
-    setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, innerWidth: 1200, history: { replaceState() {} },
-    location: { pathname: address, search: '' },
+    setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, innerWidth: 1200, history: { replaceState: (state, title, url) => addresses.push(url) },
+    location: { pathname, search: search ? `?${search}` : '' },
     document: {
       getElementById: byId, createElement, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], body: createElement()
     },
@@ -56,7 +60,7 @@ const openPage = async (file, address, respond) => {
   const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(script, context);
   await settle();
-  return { byId, run: (code) => vm.runInContext(code, context) };
+  return { byId, addresses, run: (code) => vm.runInContext(code, context) };
 };
 
 const match = (id, winner) => ({
@@ -153,6 +157,120 @@ test('a name typed before the players load is applied when they arrive', async (
   await late.answer('/players', { players: ['Bunny Lee', 'Sean Wu'].map((name, i) => ({ name, ranking: i + 1, current_rating: 1500 })), total_tournaments: 1 });
   assert.ok(byId('playersListContainer').innerHTML.includes('Bunny Lee'));
   assert.ok(!byId('playersListContainer').innerHTML.includes('Sean Wu'));
+});
+
+const MOST_IMPROVED = { period: '90d', min_nights: 3, players: [] };
+const NO_RECORDS = {
+  min_nights: { peak_rating: 10, win_rate: 20 }, min_streak: 3, newcomer_nights: 5,
+  peak_rating: [], most_nights: [], win_rate: [], biggest_gain: [], longest_streak: []
+};
+const HALL_OF_FAME = {
+  ...NO_RECORDS,
+  peak_rating: [{ rank: 1, name: 'Bunny Lee', rating: 2623, date: '2014-01-10' }],
+  most_nights: [{ rank: 1, name: 'Bunny Lee', nights: 849, wins: 2633, losses: 1504 }],
+  win_rate: [{ rank: 1, name: 'Bunny Lee', percent: 75, wins: 30, losses: 10, nights: 25 }],
+  biggest_gain: [{ rank: 1, name: 'Bunny Lee', gain: 263, date: '2013-11-08' }],
+  longest_streak: [{ rank: 1, name: 'Bunny Lee', nights: 21, start: '2013-07-12', end: '2014-01-10' }]
+};
+const TAB_PANELS = { tabRankings: 'rankingsPanel', tabImproved: 'mostImproved', tabFame: 'hallOfFame' };
+
+/** Opens the rankings page and counts the requests */
+const openStats = async (address, hallOfFame = () => HALL_OF_FAME) => {
+  const requests = [];
+  const page = await openPage('stats/index.html', address, (url) => {
+    requests.push(url);
+    if (url.startsWith('/most-improved')) return MOST_IMPROVED;
+    if (url === '/hall-of-fame') return hallOfFame();
+    return url === '/players' ? { players: [], total_tournaments: 0 } : {};
+  });
+  const selected = () => {
+    const tabs = Object.keys(TAB_PANELS).filter((id) => page.byId(id).getAttribute('aria-selected') === 'true');
+    assert.equal(tabs.length, 1);
+    for (const [tab, panel] of Object.entries(TAB_PANELS)) {
+      assert.equal(page.byId(panel).hidden, tab !== tabs[0], panel);
+      assert.equal(page.byId(tab).tabIndex, tab === tabs[0] ? 0 : -1, tab);
+    }
+    return tabs[0];
+  };
+  return { ...page, requests, selected, press: (tab, key) => page.byId(tab).fire('keydown', { key }) };
+};
+
+test('the address opens a tab, and each tab has its own address', async () => {
+  const improved = await openStats('/stats/?tab=improved&period=90d');
+  assert.equal(improved.selected(), 'tabImproved');
+  assert.ok(improved.requests.includes('/most-improved?period=90d'));
+  assert.equal(improved.addresses.at(-1), '/stats/?tab=improved&period=90d');
+
+  const fame = await openStats('/stats/?tab=fame');
+  assert.equal(fame.selected(), 'tabFame');
+  assert.equal(fame.addresses.at(-1), '/stats/?tab=fame');
+  fame.byId('tabImproved').fire('click');
+  assert.equal(fame.addresses.at(-1), '/stats/?tab=improved');
+  fame.byId('tabRankings').fire('click');
+  assert.equal(fame.selected(), 'tabRankings');
+  assert.equal(fame.addresses.at(-1), '/stats/');
+
+  const other = await openStats('/stats/?tab=constructor');
+  assert.deepEqual(other.addresses, []);
+  assert.ok(!other.requests.some((url) => /most-improved|hall-of-fame/.test(url)));
+});
+
+test('the arrow, Home and End keys move through all the tabs', async () => {
+  const page = await openStats('/stats/');
+  for (const [from, key, to] of [
+    ['tabRankings', 'ArrowRight', 'tabImproved'], ['tabImproved', 'ArrowRight', 'tabFame'], ['tabFame', 'ArrowRight', 'tabRankings'],
+    ['tabRankings', 'ArrowLeft', 'tabFame'], ['tabFame', 'ArrowLeft', 'tabImproved'], ['tabImproved', 'Home', 'tabRankings'],
+    ['tabRankings', 'End', 'tabFame']
+  ]) {
+    page.press(from, key);
+    assert.equal(page.selected(), to, `${from} ${key}`);
+  }
+  page.press('tabFame', 'a');
+  assert.equal(page.selected(), 'tabFame');
+});
+
+test('the hall of fame shows five records with their rules, and is loaded once', async () => {
+  const page = await openStats('/stats/?tab=fame');
+  const html = page.byId('fameBoard').innerHTML;
+  assert.equal(html.match(/<table/g).length, 5);
+  for (const text of ['At least 10 nights are needed', 'At least 20 nights are needed', 'at least 3', 'first 5 nights do not count',
+    '2623', 'Jan 10, 2014', '849', '2633–1504', '75.0%', '30–10', '+263', 'Nov 8, 2013', 'Jul 12, 2013 – Jan 10, 2014']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.equal(html.match(/href="\/stats\/player\/Bunny%20Lee"/g).length, 5);
+  page.byId('tabRankings').fire('click');
+  page.byId('tabFame').fire('click');
+  await settle();
+  assert.equal(page.requests.filter((url) => url === '/hall-of-fame').length, 1);
+});
+
+test('names in the hall of fame cannot add HTML to the page', async () => {
+  const name = `<img src=x onerror="alert(1)">'`;
+  const records = Object.fromEntries(Object.entries(HALL_OF_FAME).map(([key, value]) =>
+    [key, Array.isArray(value) ? value.map((row) => ({ ...row, name })) : value]));
+  const html = (await openStats('/stats/?tab=fame', () => records)).byId('fameBoard').innerHTML;
+  assert.ok(!html.includes('<img'));
+  assert.equal(html.match(/&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;&#39;/g).length, 5);
+});
+
+test('a record without players says so, and the others are still shown', async () => {
+  const html = (await openStats('/stats/?tab=fame', () => ({ ...HALL_OF_FAME, win_rate: [] }))).byId('fameBoard').innerHTML;
+  assert.equal(html.match(/No one qualifies for this record yet/g).length, 1);
+  assert.equal(html.match(/<table/g).length, 4);
+});
+
+test('when the hall of fame fails, the other tabs work and opening it again tries again', async () => {
+  let working = false;
+  const page = await openStats('/stats/?tab=fame', () => { if (!working) throw new Error('offline'); return HALL_OF_FAME; });
+  assert.equal(page.byId('fameBoard').innerHTML, '');
+  assert.match(page.byId('hallOfFame').querySelector('.section-error').textContent, /not available right now/);
+  page.byId('tabImproved').fire('click');
+  await settle();
+  assert.match(page.byId('improvedBoard').innerHTML, /in the last 90 days/);
+  working = true;
+  page.byId('tabFame').fire('click');
+  await settle();
+  assert.equal(page.byId('fameBoard').innerHTML.match(/<table/g).length, 5);
 });
 
 test('search engines are asked not to list the pages with player names', () => {
