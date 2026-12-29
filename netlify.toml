@@ -10,3 +10,14 @@
 [context.deploy-preview]
   # Use production environment variables for all preview deployments
   # This ensures that preview URLs work with the API
+
+# Player stats: the page reads the player name or tournament id from the address
+[[redirects]]
+  from = "/stats/player/*"
+  to = "/stats/player.html"
+  status = 200
+
+[[redirects]]
+  from = "/stats/tournament/*"
+  to = "/stats/tournament.html"
+  status = 200

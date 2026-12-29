@@ -37,7 +37,7 @@ Frontend → `/.netlify/functions/api` → Netlify function adds auth headers �
 `netlify/functions/api.js` holds an allowlist of routes. Public routes are open; admin routes need the signed session from `admin-login.js` (a cookie, plus a key that the open admin page keeps in memory, so reloading or leaving it signs the admin out); everything else is refused. When a page needs a new API route, add it to the list there. Admin sign-in needs `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` (32+ characters) and has no defaults.
 
 ### Tests
-`node --test tests/*.test.js` (Node 20, no packages to install).
+`node --test tests/*.test.js` (Node 20, no packages to install). GitHub runs them on every pull request (`.github/workflows/tests.yml`).
 
 ### Releasing
 - Before the first release with the signed admin session, set the three `ADMIN_` values in Netlify. Until then nobody can sign in to the admin page.

@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Player Stats - Berkeley Table Tennis Club</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=PT+Sans+Narrow:400,700">
+    <link rel="stylesheet" href="/css/style.css?v=2">
+    <link rel="stylesheet" href="/stats/stats.css">
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <div class="container_12 clearfix">
+                <div id="logo" class="grid_6">
+                    <a href="/"><img src="/images/logo.gif" height="60" alt="BTTC Logo"></a>
+                </div>
+            </div>
+            <div>
+                <ul id="nav" class="container_12">
+                    <li><a href="/registration/">Register</a></li>
+                    <li><a href="/draw-brackets/">Brackets</a></li>
+                    <li><a href="/results.html">Results</a></li>
+                    <li><a href="/coaching.html">Coaching</a></li>
+                    <li><a href="/about.html">About</a></li>
+                </ul>
+            </div>
+        </div>
+        <div id="main" class="container_12 clearfix stats">
+        <nav class="page-tabs" aria-label="Results">
+            <a href="/results.html">Results by date</a>
+            <a href="/stats/" aria-current="page">Player Stats</a>
+        </nav>
+        <h1>Player Stats</h1>
+        <p class="lede">Rankings, ratings and match history from the club's Friday round robins.</p>
+
+        <div class="stats-summary" id="statsSummary" style="display: none;">
+            <div class="scoreboard cols-3" id="statsGrid"></div>
+        </div>
+
+        <div class="search-box">
+            <input type="search" id="playerSearch" placeholder="Find a player by name" aria-label="Find a player by name" autocomplete="off">
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Player lists">
+            <button type="button" role="tab" id="tabRankings" aria-controls="rankingsPanel" aria-selected="true">Rankings</button>
+            <button type="button" role="tab" id="tabImproved" aria-controls="mostImproved" aria-selected="false" tabindex="-1">Most Improved</button>
+        </div>
+
+        <div role="tabpanel" id="rankingsPanel" aria-labelledby="tabRankings">
+            <div class="rank-intro" id="rankIntro">
+                <div class="chart-container" id="ratingDistributionChart" style="display: none;">
+                    <h2>Where the club sits <span class="aside">active players by rating</span></h2>
+                    <div class="chart-wrapper">
+                        <canvas id="distributionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div id="loading" class="loading">Loading players...</div>
+            <div id="error" class="error" style="display: none;"></div>
+            <div id="playersListContainer" class="players-list-container" style="display: none;"></div>
+        </div>
+
+        <div role="tabpanel" id="mostImproved" class="improved" aria-labelledby="tabImproved" hidden>
+            <div class="timeline-selector" role="group" aria-label="Period">
+                <button type="button" class="timeline-btn active" data-period="30d" aria-pressed="true">30 days</button>
+                <button type="button" class="timeline-btn" data-period="90d" aria-pressed="false">90 days</button>
+                <button type="button" class="timeline-btn" data-period="year" aria-pressed="false">This year</button>
+            </div>
+            <div id="improvedBoard"></div>
+        </div>
+        </div>
+    </div>
+
+    <div id="footer">
+        <ul>
+            <li><a href="/about.html">About</a></li>
+            <li><a href="/club_policy.html">Club Policy</a></li>
+            <li><a href="/rating_system.html">Rating System</a></li>
+        </ul>
+    </div>
+
+    <script src="/stats/stats.js"></script>
+    <script>
+        let allPlayers = null;  // until they are loaded
+        let distributionChart = null;
+
+        // Load players on page load
+        async function loadPlayers() {
+            try {
+                const data = await getStats('/players');
+
+                allPlayers = data.players || [];
+                applySearch();  // the visitor may have typed a name already
+                updateStats(allPlayers.length, data.total_tournaments || 0);
+                document.getElementById('loading').style.display = 'none';
+
+                // Load rating distribution chart
+                loadRatingDistribution();
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        async function loadRatingDistribution() {
+            try {
+                const data = await getStats('/rating-distribution');
+
+                if (data.buckets && data.buckets.length > 0) {
+                    // Shown first: a chart made inside a hidden box can stay 0 pixels wide
+                    document.getElementById('ratingDistributionChart').style.display = 'block';
+                    displayRatingDistribution(data);
+                }
+            } catch (error) {
+                document.querySelector('#ratingDistributionChart .chart-wrapper').style.display = 'none';
+                document.getElementById('ratingDistributionChart').style.display = 'block';
+                sectionError('ratingDistributionChart', error.message);
+            }
+        }
+
+        function displayRatingDistribution(data) {
+            const ctx = document.getElementById('distributionChart').getContext('2d');
+
+            if (distributionChart) {
+                distributionChart.destroy();
+            }
+
+            distributionChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.labels || [],
+                    datasets: [{
+                        label: 'Number of Players',
+                        data: data.buckets || [],
+                        backgroundColor: '#1f4e9d',
+                        hoverBackgroundColor: '#f7941d',
+                        borderWidth: 0,
+                        borderRadius: 2,
+                        categoryPercentage: 0.9,
+                        barPercentage: 0.9
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: '#132f63',
+                            displayColors: false,
+                            callbacks: {
+                                title: function(items) {
+                                    return 'Rated ' + items[0].label;
+                                },
+                                label: function(context) {
+                                    return `${context.parsed.y} player${context.parsed.y !== 1 ? 's' : ''}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Number of players',
+                                color: '#444',
+                                font: {
+                                    family: "'PT Sans Narrow', sans-serif",
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            ticks: {
+                                color: '#5f6368',
+                                precision: 0,
+                                maxTicksLimit: 6
+                            },
+                            border: {
+                                display: false
+                            },
+                            grid: {
+                                color: '#ece7de'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Player rating',
+                                color: '#444',
+                                font: {
+                                    family: "'PT Sans Narrow', sans-serif",
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            ticks: {
+                                color: '#5f6368',
+                                maxRotation: 0,
+                                minRotation: 0,
+                                font: {
+                                    size: 11
+                                },
+                                autoSkip: true,
+                                maxTicksLimit: window.innerWidth < 600 ? 5 : 12,
+                                // "100-150" is shown as "100"
+                                callback: function(value) {
+                                    return String(this.getLabelForValue(value)).split('-')[0];
+                                }
+                            },
+                            border: {
+                                color: '#132f63',
+                                width: 2
+                            },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        const IMPROVED_PERIODS = { '30d': 'in the last 30 days', '90d': 'in the last 90 days', 'year': 'this year' };
+        let improvedPeriod = '30d';
+        let improvedRequested = false;
+
+        /** Shows one of the two tabs. Most Improved is loaded the first time it is opened. */
+        function showTab(improved) {
+            for (const [tabId, panelId, selected] of [
+                ['tabRankings', 'rankingsPanel', !improved], ['tabImproved', 'mostImproved', improved]]) {
+                const tab = document.getElementById(tabId);
+                tab.setAttribute('aria-selected', selected);
+                tab.tabIndex = selected ? 0 : -1;
+                document.getElementById(panelId).hidden = !selected;
+            }
+            if (improved && !improvedRequested) loadMostImproved(improvedPeriod);
+            if (!improved) resizeChart();
+            updateAddress();
+        }
+
+        /** Keeps the tab and period in the address, for sharing and for coming back from a profile */
+        function updateAddress() {
+            const improved = !document.getElementById('mostImproved').hidden;
+            const period = improvedPeriod === '30d' ? '' : `&period=${improvedPeriod}`;
+            history.replaceState(null, '', window.location.pathname + (improved ? `?tab=improved${period}` : ''));
+        }
+
+        /** A chart made or resized while hidden can stay 0 pixels wide */
+        function resizeChart() {
+            if (distributionChart) distributionChart.resize();
+        }
+
+        // Separate from the rankings, so that either can fail without the other
+        async function loadMostImproved(period) {
+            improvedPeriod = period;
+            improvedRequested = true;
+            document.querySelectorAll('#mostImproved .timeline-btn').forEach(button => {
+                const selected = button.dataset.period === period;
+                button.classList.toggle('active', selected);
+                button.setAttribute('aria-pressed', selected);
+            });
+            const board = document.getElementById('improvedBoard');
+            board.style.minHeight = `${board.offsetHeight}px`;  // so the page does not jump while loading
+            board.innerHTML = '<div class="loading">Loading most improved players...</div>';
+            sectionError('mostImproved', null);
+
+            let data = null, message = null;
+            try {
+                data = await getStats(`/most-improved?period=${period}`);
+            } catch (error) {
+                message = error.message;
+            }
+            if (period !== improvedPeriod) return;  // another period was chosen meanwhile
+            board.style.minHeight = '';
+            board.innerHTML = data ? mostImprovedHtml(data) : '';
+            sectionError('mostImproved', message);
+            if (message) improvedRequested = false;  // opening the tab again tries again
+        }
+
+        function mostImprovedHtml(data) {
+            const rule = `<p class="improved-rule">Rating points gained at round robins ${IMPROVED_PERIODS[data.period]}. At least ${data.min_nights} nights are needed, and a new player's first 5 nights do not count.</p>`;
+            if (data.players.length === 0) {
+                return `${rule}<div class="no-data">No one has enough rated nights with a gain in this period yet.</div>`;
+            }
+            const rows = data.players.map(player => `
+                <tr>
+                    <td class="rank-cell">${player.rank}</td>
+                    <td class="name-cell"><a href="/stats/player/${encodeURIComponent(player.name)}">${escapeHtml(player.name)}</a></td>
+                    <td class="gain-cell">+${player.gain}</td>
+                    <td class="rating-cell">${player.now}</td>
+                    <td class="nights-cell">${player.nights}</td>
+                </tr>`).join('');
+            return `${rule}
+                <table class="players-list">
+                    <thead><tr>
+                        <th class="rank-cell">Rank</th>
+                        <th class="name-cell">Player</th>
+                        <th class="gain-cell">Gain</th>
+                        <th class="rating-cell">Now</th>
+                        <th class="nights-cell">Nights</th>
+                    </tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>`;
+        }
+
+        function updateStats(playerCount, totalTournaments) {
+            const statsGrid = document.getElementById('statsGrid');
+            const ranked = allPlayers.filter(p => p.ranking !== null && p.ranking !== undefined).length;
+            statsGrid.innerHTML = `
+                <div class="stat-card">
+                    <div class="value">${ranked.toLocaleString('en-US')}</div>
+                    <div class="label">Active players</div>
+                    <div class="sub-info">played in the last year</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value">${playerCount.toLocaleString('en-US')}</div>
+                    <div class="label">All-time players</div>
+                    <div class="sub-info">since 2005</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value">${totalTournaments.toLocaleString('en-US')}</div>
+                    <div class="label">Round robins</div>
+                    <div class="sub-info">since 2005</div>
+                </div>
+            `;
+            document.getElementById('statsSummary').style.display = 'block';
+        }
+
+        function formatDate(dateStr) {
+            if (!dateStr) return 'N/A';
+            try {
+                // Parse date string (YYYY-MM-DD) as local date to avoid timezone shift
+                const dateParts = dateStr.split('T')[0].split('-');
+                if (dateParts.length === 3) {
+                    const year = parseInt(dateParts[0]);
+                    const month = parseInt(dateParts[1]) - 1; // Month is 0-indexed
+                    const day = parseInt(dateParts[2]);
+                    const date = new Date(year, month, day);
+                    if (!isNaN(date.getTime())) {
+                        return date.toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric'
+                        });
+                    }
+                }
+            } catch (e) {
+                // Keep original if parsing fails
+            }
+            return dateStr;
+        }
+
+        function displayPlayers(players) {
+            const container = document.getElementById('playersListContainer');
+            container.innerHTML = '';
+
+            if (players.length === 0) {
+                container.innerHTML = '<div class="loading">No players found</div>';
+                return;
+            }
+
+            // Separate players into two groups:
+            // 1. Ranked players (from last year) - sorted by ranking
+            // 2. Older players (not ranked) - sorted by rating (desc), then alphabetically
+            const rankedPlayers = [];
+            const olderPlayers = [];
+
+            players.forEach(player => {
+                if (player.ranking !== null && player.ranking !== undefined) {
+                    rankedPlayers.push(player);
+                } else {
+                    olderPlayers.push(player);
+                }
+            });
+
+            // Sort ranked players by ranking (ascending - rank 1 first)
+            rankedPlayers.sort((a, b) => a.ranking - b.ranking);
+
+            // Sort older players by rating (descending), then alphabetically
+            olderPlayers.sort((a, b) => {
+                const ratingA = a.current_rating || 0;
+                const ratingB = b.current_rating || 0;
+                if (ratingA !== ratingB) {
+                    return ratingB - ratingA; // Descending
+                }
+                return a.name.localeCompare(b.name);
+            });
+
+            // Build HTML
+            let html = '<table class="players-list">';
+            html += '<thead><tr>';
+            html += '<th class="rank-cell">Rank</th>';
+            html += '<th class="name-cell">Name</th>';
+            html += '<th class="rating-cell">Rating</th>';
+            html += '<th class="date-cell">Last Played</th>';
+            html += '</tr></thead><tbody>';
+
+            // Add ranked players
+            rankedPlayers.forEach(player => {
+                const playerUrl = `/stats/player/${encodeURIComponent(player.name)}`;
+                html += '<tr>';
+                html += `<td class="rank-cell">${player.ranking}</td>`;
+                html += `<td class="name-cell"><a href="${playerUrl}">${escapeHtml(player.name)}</a></td>`;
+                html += `<td class="rating-cell">${player.current_rating !== null && player.current_rating !== undefined ? player.current_rating : 'N/A'}</td>`;
+                html += `<td class="date-cell">${formatDate(player.last_match_date)}</td>`;
+                html += '</tr>';
+            });
+
+            // Add older players
+            if (olderPlayers.length > 0) {
+                html += `<tr class="divider"><td colspan="4">Not ranked<small>${olderPlayers.length.toLocaleString('en-US')} players with no round robin in the last year</small></td></tr>`;
+            }
+            olderPlayers.forEach(player => {
+                const playerUrl = `/stats/player/${encodeURIComponent(player.name)}`;
+                html += '<tr class="unranked">';
+                html += '<td class="rank-cell">–</td>';
+                html += `<td class="name-cell"><a href="${playerUrl}">${escapeHtml(player.name)}</a></td>`;
+                html += `<td class="rating-cell">${player.current_rating !== null && player.current_rating !== undefined ? player.current_rating : 'N/A'}</td>`;
+                html += `<td class="date-cell">${formatDate(player.last_match_date)}</td>`;
+                html += '</tr>';
+            });
+
+            html += '</tbody></table>';
+            container.innerHTML = html;
+            container.style.display = 'block';
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // Search functionality
+        function applySearch() {
+            const searchTerm = document.getElementById('playerSearch').value.trim().toLowerCase();
+            document.getElementById('main').classList.toggle('is-searching', searchTerm !== '');
+            if (!allPlayers) return;
+            const filtered = allPlayers.filter(player =>
+                player.name.toLowerCase().includes(searchTerm)
+            );
+            // displayPlayers will sort by ranking automatically
+            displayPlayers(filtered);
+            resizeChart();
+        }
+        document.getElementById('playerSearch').addEventListener('input', applySearch);
+
+        document.querySelectorAll('#mostImproved .timeline-btn').forEach(button =>
+            button.addEventListener('click', () => {
+                loadMostImproved(button.dataset.period);
+                updateAddress();
+            }));
+
+        const tabs = [document.getElementById('tabRankings'), document.getElementById('tabImproved')];
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => showTab(index === 1));
+            tab.addEventListener('keydown', (e) => {
+                const target = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 }[e.key];
+                if (target === undefined) return;
+                e.preventDefault();
+                showTab(target === 1);
+                tabs[target].focus();
+            });
+        });
+
+        // Load on page load
+        loadPlayers();
+        const address = new URLSearchParams(window.location.search);
+        if (Object.hasOwn(IMPROVED_PERIODS, address.get('period'))) improvedPeriod = address.get('period');
+        if (address.get('tab') === 'improved') showTab(true);
+    </script>
+</body>
+</html>
+
+

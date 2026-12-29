@@ -1,0 +1,1943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Player Statistics</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=PT+Sans+Narrow:400,700">
+    <link rel="stylesheet" href="/css/style.css?v=1">
+    <link rel="stylesheet" href="/stats/stats.css">
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <div class="container_12 clearfix">
+                <div id="logo" class="grid_6">
+                    <a href="/"><img src="/images/logo.gif" height="60" alt="BTTC Logo"></a>
+                </div>
+            </div>
+            <div>
+                <ul id="nav" class="container_12">
+                    <li><a href="/registration/">Register</a></li>
+                    <li><a href="/draw-brackets/">Brackets</a></li>
+                    <li><a href="/results.html">Results</a></li>
+                    <li><a href="/coaching.html">Coaching</a></li>
+                    <li><a href="/about.html">About</a></li>
+                </ul>
+            </div>
+        </div>
+        <div id="main" class="container_12 clearfix stats">
+        <header>
+            <a href="/stats/" class="back-link">← Back to All Players</a>
+            <h1 id="playerName"></h1>
+        </header>
+
+        <div id="loading" class="loading">Loading statistics...</div>
+        <div id="error" class="error" style="display: none;"></div>
+
+        <div id="content" style="display: none;">
+            <nav class="section-nav" id="sectionNav">
+                <ul class="section-nav-list">
+                    <li class="section-nav-item"><a href="#stats" class="section-nav-link">Overview</a></li>
+                    <li class="section-nav-item"><a href="#rating-chart" class="section-nav-link">Rating</a></li>
+                    <li class="section-nav-item"><a href="#performance-chart" class="section-nav-link">Win rate</a></li>
+                    <li class="section-nav-item"><a href="#matches" class="section-nav-link">Nights</a></li>
+                    <li class="section-nav-item"><a href="#head-to-head" class="section-nav-link">Head-to-Head</a></li>
+                    <li class="section-nav-item"><a href="#calendar" class="section-nav-link">Attendance</a></li>
+                </ul>
+            </nav>
+
+            <div class="stats-cards section-anchor" id="stats">
+                <div id="statsCards"></div>
+            </div>
+
+            <div class="chart-container section-anchor" id="rating-chart">
+                <div class="section-head">
+                    <h2>Rating and record <span id="ratingChangeIndicator"></span></h2>
+                    <div class="timeline-selector" role="group" aria-label="Period">
+                        <button class="timeline-btn" data-days="180" onclick="updateChart(180)">6 months</button>
+                        <button class="timeline-btn" data-days="365" onclick="updateChart(365)">1 year</button>
+                        <button class="timeline-btn active" data-days="null" onclick="updateChart(null)">All time</button>
+                    </div>
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="ratingChart"></canvas>
+                </div>
+                <p class="chart-hint">Click and drag to explore • Hold Ctrl and scroll to zoom in</p>
+
+                <div class="form-row">
+                    <div id="recordCard"></div>
+                    <div class="section-anchor" id="performance-chart">
+                        <h3>Win rate by opponent rating</h3>
+                        <div id="performanceBars"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="matches-table section-anchor" id="matches">
+                <h2>Night by night</h2>
+                <div class="tournament-selector">
+                    <label for="tournamentSelect">Round robin</label>
+                    <div class="searchable-dropdown" id="tournamentDropdown">
+                        <input type="text"
+                               id="tournamentSelect"
+                               class="searchable-dropdown-input"
+                               placeholder="-- Loading round robins --"
+                               autocomplete="off">
+                        <div class="searchable-dropdown-list" id="tournamentDropdownList"></div>
+                    </div>
+                </div>
+                <div id="matchesStats"></div>
+                <div id="matchesTable"></div>
+                <div id="pagination" class="pagination" style="display: none;"></div>
+            </div>
+
+            <div class="matches-table section-anchor" id="head-to-head">
+                <h2>Head-to-Head</h2>
+                <div class="head-to-head-selector">
+                    <label for="opponentSelect">Opponent</label>
+                    <div class="searchable-dropdown" id="opponentDropdown">
+                        <input type="text"
+                               id="opponentSelect"
+                               class="searchable-dropdown-input"
+                               placeholder="-- Loading opponents --"
+                               autocomplete="off"
+                               readonly>
+                        <div class="searchable-dropdown-list" id="opponentDropdownList"></div>
+                    </div>
+                </div>
+                <div id="headToHeadTable"></div>
+                <div id="h2hPagination" class="pagination" style="display: none;"></div>
+            </div>
+
+            <div class="chart-container section-anchor" id="calendar">
+                <h2>Attendance</h2>
+                <div id="tournamentCalendar"></div>
+            </div>
+        </div>
+        </div>
+    </div>
+
+    <button class="back-to-top" id="backToTop" title="Back to top">↑</button>
+
+    <div id="footer">
+        <ul>
+            <li><a href="/about.html">About</a></li>
+            <li><a href="/club_policy.html">Club Policy</a></li>
+            <li><a href="/rating_system.html">Rating System</a></li>
+        </ul>
+    </div>
+
+    <script src="/stats/stats.js"></script>
+    <script>
+        const playerName = nameFromAddress('/stats/player/');
+        const playerPath = `/player/${encodeURIComponent(playerName)}`;
+        document.getElementById('playerName').textContent = playerName;
+        document.title = `${playerName} - Statistics`;
+        let ratingChart = null;
+        let allRatingData = null;
+        let currentPage = 1;
+        let chartDaysBack = null; // Default to all time
+        let currentDaysBack = null; // No filter for matches
+        let currentTournamentId = null; // Current tournament filter
+        let pageSize = 20;
+        let totalMatches = 0;
+        let totalPages = 0;
+        let tournaments = [];
+        let opponentSelectListenerAdded = false;
+        let allOpponents = [];
+        let selectedOpponent = null;
+        let filteredOpponents = [];
+        let highlightedIndex = -1;
+        let h2hCurrentPage = 1;
+        let h2hTotalMatches = 0;
+        let h2hTotalPages = 0;
+        let h2hPageSize = 20;
+        let lastStats = null; // Shown again when the rating history arrives after them
+        let allTimeStats = null; // The headline numbers stay all-time whichever period is chosen
+        let allTimeTopRatedWin = null; // Store all-time top-rated win (never changes)
+        let allTimeTopRatedWinInfo = null; // Store all-time top-rated win info
+
+        // Each section loads on its own and shows its own error. An answer that arrives
+        // after the visitor chose something else is ignored.
+        async function loadSection(sectionId, path, show, isCurrent = () => true) {
+            try {
+                const data = await getStats(playerPath + path);
+                if (!isCurrent()) return true;
+                sectionError(sectionId, null);
+                show(data);
+                return true;
+            } catch (error) {
+                if (!isCurrent()) return true;
+                console.error(`Error loading ${sectionId}:`, error);
+                sectionError(sectionId, error.message);
+                return false;
+            }
+        }
+
+        function loadPlayerData() {
+            document.getElementById('loading').style.display = 'none';
+            if (!playerName) {
+                showError('No player name in the address');
+                return;
+            }
+            document.getElementById('content').style.display = 'block';
+
+            loadSection('rating-chart', '/rating-history', ratingHistory => {
+                allRatingData = ratingHistory;
+                displayRatingChart(ratingHistory, chartDaysBack);
+                if (lastStats) displayStats(lastStats);
+            });
+            updateStats(null).then(loadTopRatedWin);
+            loadPerformanceChart(chartDaysBack);
+            loadSection('matches', '/tournaments', data => {
+                tournaments = data.tournaments || [];
+                if (tournaments.length === 0) {  // every stored player has at least one
+                    document.getElementById('content').style.display = 'none';
+                    showError('Player not found');
+                    return;
+                }
+                populateTournamentDropdown(tournaments);
+            }).then(loaded => {
+                if (!loaded) document.getElementById('tournamentSelect').placeholder = '-- Not available --';
+            });
+            loadSection('head-to-head', '/opponents', data => {
+                populateOpponentDropdown(data.opponents || []);
+            }).then(loaded => {
+                if (!loaded) document.getElementById('opponentSelect').placeholder = '-- Not available --';
+            });
+            loadSection('calendar', '/tournament-calendar', data => displayTournamentCalendar(data.tournaments || []));
+        }
+
+        async function loadTopRatedWin() {
+            try {
+                // Load top-rated win separately (lazy load after initial stats)
+                // Always fetch all-time top-rated win (no days_back parameter)
+                const data = await getStats(`${playerPath}/top-rated-win`);
+
+                // Store all-time top-rated win (never changes)
+                allTimeTopRatedWin = data.top_rated_win;
+                allTimeTopRatedWinInfo = data.top_rated_win_info;
+
+                // Update the stats display with top-rated win info
+                updateStatsWithTopRatedWin(data.top_rated_win, data.top_rated_win_info);
+            } catch (error) {
+                console.error('Error loading top-rated win:', error);
+                sectionError('stats', error.message);
+            }
+        }
+
+        function updateStatsWithTopRatedWin(topRatedWin, topRatedWinInfo) {
+            // Find the top-rated win stat card and update it
+            const statsCards = document.getElementById('statsCards');
+            if (!statsCards) return;
+
+            // Find the top-rated win card by searching for the label text
+            const cards = statsCards.querySelectorAll('.stat-card');
+            let topRatedWinCard = null;
+            for (const card of cards) {
+                const labelDiv = card.querySelector('.label');
+                if (labelDiv && labelDiv.textContent.trim() === 'Top Rated Win') {
+                    topRatedWinCard = card;
+                    break;
+                }
+            }
+
+            if (topRatedWinCard) {
+                const valueDiv = topRatedWinCard.querySelector('.value');
+                const labelDiv = topRatedWinCard.querySelector('.label');
+
+                if (valueDiv && labelDiv) {
+                    valueDiv.textContent = (topRatedWin !== null && topRatedWin !== undefined && topRatedWin !== '') ? topRatedWin : 'N/A';
+                    valueDiv.className = topRatedWinInfo ? 'value extra-small' : 'value';
+
+                    // Update sub-info if available
+                    let subInfo = topRatedWinCard.querySelectorAll('.sub-info');
+                    subInfo.forEach(el => el.remove());
+
+                    if (topRatedWinInfo) {
+                        const subInfo1 = document.createElement('div');
+                        subInfo1.className = 'sub-info';
+                        subInfo1.innerHTML = createPlayerLink(topRatedWinInfo.opponent_name || 'Unknown');
+                        topRatedWinCard.appendChild(subInfo1);
+
+                        const subInfo2 = document.createElement('div');
+                        subInfo2.className = 'sub-info';
+                        subInfo2.textContent = formatDate(topRatedWinInfo.date);
+                        topRatedWinCard.appendChild(subInfo2);
+                    }
+                }
+            }
+        }
+
+        // Helper function to parse date string as local date (avoid timezone shift)
+        function parseLocalDate(dateStr) {
+            if (!dateStr) return null;
+            try {
+                // Parse date string (YYYY-MM-DD) as local date to avoid timezone shift
+                const dateParts = dateStr.split('T')[0].split('-');
+                if (dateParts.length === 3) {
+                    const year = parseInt(dateParts[0]);
+                    const month = parseInt(dateParts[1]) - 1; // Month is 0-indexed
+                    const day = parseInt(dateParts[2]);
+                    return new Date(year, month, day);
+                }
+            } catch (e) {
+                // Fallback to standard parsing if format is different
+                return new Date(dateStr);
+            }
+            return null;
+        }
+
+        function formatDate(dateStr) {
+            if (!dateStr) return 'N/A';
+            try {
+                const date = parseLocalDate(dateStr);
+                if (date && !isNaN(date.getTime())) {
+                    return date.toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric'
+                    });
+                }
+            } catch (e) {
+                // Keep original if parsing fails
+            }
+            return dateStr;
+        }
+
+        let selectedTournamentId = null;
+        let tournamentSelectListenerAdded = false;
+
+        function populateTournamentDropdown(tournaments) {
+            const input = document.getElementById('tournamentSelect');
+            const dropdownList = document.getElementById('tournamentDropdownList');
+
+            // Store tournaments globally for filtering
+            window.allTournaments = tournaments || [];
+
+            if (!tournaments || tournaments.length === 0) {
+                input.placeholder = 'No round robins available';
+                return;
+            }
+
+            // Auto-select the first tournament (latest)
+            if (tournaments.length > 0) {
+                const latestTournament = tournaments[0];
+                selectedTournamentId = latestTournament.tournament_id;
+                currentTournamentId = latestTournamentId = selectedTournamentId;
+                updateTournamentInputDisplay(latestTournament);
+
+                // Load matches for the latest tournament
+                loadMatches(1);
+            } else {
+                // No tournaments available
+                input.placeholder = 'No round robins available';
+            }
+
+            // Add event listeners if not already added
+            if (!tournamentSelectListenerAdded) {
+                // Input focus - show dropdown with all tournaments
+                input.addEventListener('focus', function() {
+                    showTournamentDropdown();
+                });
+
+                // Input typing - filter dropdown
+                input.addEventListener('input', function(e) {
+                    const filter = e.target.value.toLowerCase();
+                    filterTournamentDropdown(filter);
+                });
+
+                // Click outside to close dropdown
+                document.addEventListener('click', function(e) {
+                    const dropdown = document.getElementById('tournamentDropdown');
+                    if (!dropdown.contains(e.target)) {
+                        dropdownList.classList.remove('show');
+                        // Restore selected value display
+                        if (selectedTournamentId !== null) {
+                            const selectedTournament = window.allTournaments.find(t => t.tournament_id === selectedTournamentId);
+                            if (selectedTournament) {
+                                updateTournamentInputDisplay(selectedTournament);
+                            }
+                        }
+                    }
+                });
+
+                tournamentSelectListenerAdded = true;
+            }
+
+            // Don't show dropdown by default - only show on focus
+        }
+
+        function updateTournamentInputDisplay(tournament) {
+            const input = document.getElementById('tournamentSelect');
+            if (!tournament) {
+                input.value = '';
+                return;
+            }
+
+            const dateStr = tournament.tournament_date || '';
+            let formattedDate = dateStr;
+            if (dateStr && dateStr !== 'Unknown Date') {
+                try {
+                    const dateParts = dateStr.split('T')[0].split('-');
+                    if (dateParts.length === 3) {
+                        const year = parseInt(dateParts[0]);
+                        const month = parseInt(dateParts[1]) - 1;
+                        const day = parseInt(dateParts[2]);
+                        const date = new Date(year, month, day);
+                        if (!isNaN(date.getTime())) {
+                            formattedDate = date.toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric'
+                            });
+                        }
+                    }
+                } catch (e) {
+                    formattedDate = dateStr;
+                }
+            }
+            input.value = formattedDate || 'Unknown Date';
+        }
+
+        function showTournamentDropdown() {
+            const dropdownList = document.getElementById('tournamentDropdownList');
+            const input = document.getElementById('tournamentSelect');
+
+            // Clear dropdown
+            dropdownList.innerHTML = '';
+
+            // Add tournaments
+            const tournaments = window.allTournaments || [];
+            tournaments.forEach(tournament => {
+                const dateStr = tournament.tournament_date || '';
+                let formattedDate = dateStr;
+                if (dateStr && dateStr !== 'Unknown Date') {
+                    try {
+                        const dateParts = dateStr.split('T')[0].split('-');
+                        if (dateParts.length === 3) {
+                            const year = parseInt(dateParts[0]);
+                            const month = parseInt(dateParts[1]) - 1;
+                            const day = parseInt(dateParts[2]);
+                            const date = new Date(year, month, day);
+                            if (!isNaN(date.getTime())) {
+                                formattedDate = date.toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric'
+                                });
+                            }
+                        }
+                    } catch (e) {
+                        formattedDate = dateStr;
+                    }
+                }
+
+                const item = document.createElement('div');
+                item.className = 'searchable-dropdown-item';
+                if (selectedTournamentId === tournament.tournament_id) {
+                    item.classList.add('selected');
+                }
+                item.textContent = formattedDate || 'Unknown Date';
+                item.addEventListener('click', function() {
+                    selectedTournamentId = tournament.tournament_id;
+                    currentTournamentId = tournament.tournament_id;
+                    updateTournamentInputDisplay(tournament);
+                    dropdownList.classList.remove('show');
+                    loadMatches(1);
+                });
+                dropdownList.appendChild(item);
+            });
+
+            // Show dropdown
+            dropdownList.classList.add('show');
+        }
+
+        function filterTournamentDropdown(filter) {
+            const dropdownList = document.getElementById('tournamentDropdownList');
+            const input = document.getElementById('tournamentSelect');
+
+            // Clear dropdown
+            dropdownList.innerHTML = '';
+
+            if (filter === '') {
+                showTournamentDropdown();
+                return;
+            }
+
+            // Filter tournaments
+            const tournaments = window.allTournaments || [];
+            const filtered = tournaments.filter(t => {
+                const dateStr = t.tournament_date || '';
+                let formattedDate = dateStr;
+                if (dateStr && dateStr !== 'Unknown Date') {
+                    try {
+                        const dateParts = dateStr.split('T')[0].split('-');
+                        if (dateParts.length === 3) {
+                            const year = parseInt(dateParts[0]);
+                            const month = parseInt(dateParts[1]) - 1;
+                            const day = parseInt(dateParts[2]);
+                            const date = new Date(year, month, day);
+                            if (!isNaN(date.getTime())) {
+                                formattedDate = date.toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric'
+                                });
+                            }
+                        }
+                    } catch (e) {
+                        formattedDate = dateStr;
+                    }
+                }
+                return formattedDate.toLowerCase().includes(filter);
+            });
+
+            if (filtered.length === 0) {
+                const noResults = document.createElement('div');
+                noResults.className = 'searchable-dropdown-item no-results';
+                noResults.textContent = 'No round robins found';
+                dropdownList.appendChild(noResults);
+            } else {
+                // Add filtered tournaments
+                filtered.forEach(tournament => {
+                    const dateStr = tournament.tournament_date || '';
+                    let formattedDate = dateStr;
+                    if (dateStr && dateStr !== 'Unknown Date') {
+                        try {
+                            const dateParts = dateStr.split('T')[0].split('-');
+                            if (dateParts.length === 3) {
+                                const year = parseInt(dateParts[0]);
+                                const month = parseInt(dateParts[1]) - 1;
+                                const day = parseInt(dateParts[2]);
+                                const date = new Date(year, month, day);
+                                if (!isNaN(date.getTime())) {
+                                    formattedDate = date.toLocaleDateString('en-US', {
+                                        month: 'short',
+                                        day: 'numeric',
+                                        year: 'numeric'
+                                    });
+                                }
+                            }
+                        } catch (e) {
+                            formattedDate = dateStr;
+                        }
+                    }
+
+                    const item = document.createElement('div');
+                    item.className = 'searchable-dropdown-item';
+                    if (selectedTournamentId === tournament.tournament_id) {
+                        item.classList.add('selected');
+                    }
+                    item.textContent = formattedDate || 'Unknown Date';
+                    item.addEventListener('click', function() {
+                        selectedTournamentId = tournament.tournament_id;
+                        currentTournamentId = tournament.tournament_id;
+                        updateTournamentInputDisplay(tournament);
+                        dropdownList.classList.remove('show');
+                        loadMatches(1);
+                    });
+                    dropdownList.appendChild(item);
+                });
+            }
+
+            // Show dropdown
+            dropdownList.classList.add('show');
+        }
+
+        function populateOpponentDropdown(opponents) {
+            const input = document.getElementById('opponentSelect');
+            const dropdownList = document.getElementById('opponentDropdownList');
+
+            // Store all opponents
+            allOpponents = opponents || [];
+
+            if (!allOpponents || allOpponents.length === 0) {
+                input.placeholder = '-- No opponents found --';
+                input.readOnly = true;
+                dropdownList.innerHTML = '';
+                return;
+            }
+
+            // Make input editable for searching
+            input.readOnly = false;
+            input.placeholder = 'Type to search opponents...';
+
+            // Auto-select the first opponent (most frequent)
+            const firstOpponent = allOpponents[0].name || allOpponents[0];
+            selectedOpponent = firstOpponent;
+            updateOpponentInputDisplay(firstOpponent);
+
+            // Load head-to-head matches for the most frequent opponent
+            loadHeadToHeadMatches(firstOpponent);
+
+            // Add event listeners (only once)
+            if (!opponentSelectListenerAdded) {
+                // Input focus - show dropdown with all opponents
+                input.addEventListener('focus', function() {
+                    // Clear the input to show all opponents by default
+                    this.value = '';
+                    highlightedIndex = -1;
+                    filterAndShowOpponents('');
+                });
+
+                // Input typing - filter dropdown
+                input.addEventListener('input', function() {
+                    highlightedIndex = -1;
+                    filterAndShowOpponents(this.value);
+                });
+
+                // Keyboard navigation
+                input.addEventListener('keydown', function(e) {
+                    const dropdownList = document.getElementById('opponentDropdownList');
+                    if (!dropdownList.classList.contains('show')) {
+                        return;
+                    }
+
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        highlightedIndex = Math.min(highlightedIndex + 1, filteredOpponents.length - 1);
+                        updateHighlightedItem();
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        highlightedIndex = Math.max(highlightedIndex - 1, -1);
+                        updateHighlightedItem();
+                    } else if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (highlightedIndex >= 0 && highlightedIndex < filteredOpponents.length) {
+                            const opponent = filteredOpponents[highlightedIndex];
+                            const opponentName = opponent.name || opponent;
+                            selectedOpponent = opponentName;
+                            updateOpponentInputDisplay(opponentName);
+                            dropdownList.classList.remove('show');
+                            loadHeadToHeadMatches(opponentName, 1);
+                        }
+                    } else if (e.key === 'Escape') {
+                        dropdownList.classList.remove('show');
+                        if (selectedOpponent) {
+                            updateOpponentInputDisplay(selectedOpponent);
+                        }
+                    }
+                });
+
+                // Click outside to close dropdown
+                document.addEventListener('click', function(e) {
+                    const dropdown = document.getElementById('opponentDropdown');
+                    if (!dropdown.contains(e.target)) {
+                        dropdownList.classList.remove('show');
+                        // Restore selected value display
+                        if (selectedOpponent) {
+                            updateOpponentInputDisplay(selectedOpponent);
+                        }
+                    }
+                });
+
+                opponentSelectListenerAdded = true;
+            }
+
+            // Initial display of all opponents (but don't show dropdown yet)
+            // Dropdown will show when user focuses on input
+        }
+
+        function updateOpponentInputDisplay(opponentName) {
+            const input = document.getElementById('opponentSelect');
+            const opponent = allOpponents.find(o => (o.name || o) === opponentName);
+            if (opponent) {
+                const matchCount = opponent.match_count || 0;
+                input.value = `${opponentName} (${matchCount} match${matchCount !== 1 ? 'es' : ''})`;
+            } else {
+                input.value = opponentName;
+            }
+        }
+
+        function filterAndShowOpponents(searchTerm) {
+            const dropdownList = document.getElementById('opponentDropdownList');
+            const input = document.getElementById('opponentSelect');
+
+            // Extract just the name part from search term (remove match count if present)
+            // Format: "Name (X matches)" -> extract "Name"
+            let searchLower = searchTerm.toLowerCase().trim();
+            const matchCountMatch = searchLower.match(/^(.+?)\s*\(\d+\s*match/i);
+            if (matchCountMatch) {
+                searchLower = matchCountMatch[1].trim();
+            }
+
+            // Filter opponents based on search term
+            filteredOpponents = allOpponents.filter(opponent => {
+                const opponentName = (opponent.name || opponent).toLowerCase();
+                return opponentName.includes(searchLower);
+            });
+
+            // Clear dropdown
+            dropdownList.innerHTML = '';
+
+            if (filteredOpponents.length === 0) {
+                const noResults = document.createElement('div');
+                noResults.className = 'searchable-dropdown-item no-results';
+                noResults.textContent = 'No opponents found';
+                dropdownList.appendChild(noResults);
+            } else {
+                // Add filtered opponents to dropdown
+                filteredOpponents.forEach((opponent, index) => {
+                    const opponentName = opponent.name || opponent;
+                    const matchCount = opponent.match_count || 0;
+                    const item = document.createElement('div');
+                    item.className = 'searchable-dropdown-item';
+                    item.setAttribute('data-index', index);
+                    if (selectedOpponent === opponentName) {
+                        item.classList.add('selected');
+                    }
+                    item.textContent = `${opponentName} (${matchCount} match${matchCount !== 1 ? 'es' : ''})`;
+                    item.addEventListener('click', function() {
+                        selectedOpponent = opponentName;
+                        updateOpponentInputDisplay(opponentName);
+                        dropdownList.classList.remove('show');
+                        loadHeadToHeadMatches(opponentName);
+                    });
+                    dropdownList.appendChild(item);
+                });
+            }
+
+            // Show dropdown
+            dropdownList.classList.add('show');
+            updateHighlightedItem();
+        }
+
+        function updateHighlightedItem() {
+            const items = document.querySelectorAll('.searchable-dropdown-item[data-index]');
+            if (items.length === 0) {
+                return;
+            }
+            items.forEach((item, index) => {
+                if (index === highlightedIndex) {
+                    item.style.background = '#eaf1fb';
+                    item.style.color = '#1a1a1a';
+                    // Scroll into view if needed
+                    item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                } else {
+                    item.style.background = '';
+                    item.style.color = '';
+                }
+            });
+        }
+
+        async function loadHeadToHeadMatches(opponentName, page = 1) {
+            h2hCurrentPage = page;
+            const path = `/vs/${encodeURIComponent(opponentName)}?page=${page}&page_size=${h2hPageSize}`;
+            await loadSection('head-to-head', path, data => {
+                h2hTotalMatches = data.total || 0;
+                h2hTotalPages = data.total_pages || 0;
+                h2hCurrentPage = data.page || page;
+                displayHeadToHeadMatches(data.matches || [], opponentName, data);
+            }, () => opponentName === selectedOpponent && page === h2hCurrentPage);
+        }
+
+        function goToH2HPage(page) {
+            if (page >= 1 && page <= h2hTotalPages && selectedOpponent) {
+                loadHeadToHeadMatches(selectedOpponent, page);
+            }
+        }
+
+        function displayHeadToHeadMatches(matches, opponentName, paginationData = null) {
+            const tableDiv = document.getElementById('headToHeadTable');
+
+            if (!matches || matches.length === 0) {
+                tableDiv.innerHTML = '<div class="no-data">No matches found between ' + escapeHtml(playerName) + ' and ' + createPlayerLink(opponentName) + '</div>';
+                // Hide pagination if no matches
+                document.getElementById('h2hPagination').style.display = 'none';
+                return;
+            }
+
+            // Get total head-to-head statistics from pagination data
+            let playerWins = 0;
+            let opponentWins = 0;
+
+            if (paginationData) {
+                // Determine which player is player1 and which is player2 in the API response
+                // The API returns player1_wins and player2_wins where player1_name is the first player in the URL
+                if (sameName(paginationData.player1_name, playerName)) {
+                    // Our player is player1 in the API response
+                    playerWins = paginationData.player1_wins || 0;
+                    opponentWins = paginationData.player2_wins || 0;
+                } else if (sameName(paginationData.player2_name, playerName)) {
+                    // Our player is player2 in the API response, swap the wins
+                    playerWins = paginationData.player2_wins || 0;
+                    opponentWins = paginationData.player1_wins || 0;
+                } else {
+                    // Fallback: assume player1 is our player if names don't match
+                    playerWins = paginationData.player1_wins || 0;
+                    opponentWins = paginationData.player2_wins || 0;
+                }
+            }
+
+            // Display statistics
+            const played = playerWins + opponentWins;
+            let html = `
+                <div class="versus">
+                    <div class="versus-names">
+                        <div class="versus-side">
+                            <div class="name">${escapeHtml(playerName)}</div>
+                            <div class="value">${playerWins}<small>wins</small></div>
+                        </div>
+                        <div class="versus-mid">vs</div>
+                        <div class="versus-side them">
+                            <div class="name">${createPlayerLink(opponentName)}</div>
+                            <div class="value">${opponentWins}<small>wins</small></div>
+                        </div>
+                    </div>
+                    <div class="share" role="img" aria-label="${escapeHtml(playerName)} won ${playerWins} of ${played}"><i style="width: ${played ? (playerWins / played) * 100 : 50}%"></i></div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th class="r">Rating</th>
+                            <th class="c">Score</th>
+                            <th class="r">Their rating</th>
+                            <th>Result</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            matches.forEach(match => {
+                const isPlayer1 = sameName(match.player1_name, playerName);
+                const playerScore = isPlayer1 ? match.player1_score : match.player2_score;
+                const opponentScore = isPlayer1 ? match.player2_score : match.player1_score;
+                const playerRating = isPlayer1 ? match.player1_rating : match.player2_rating;
+                const opponentRating = isPlayer1 ? match.player2_rating : match.player1_rating;
+
+                // Determine winner
+                let resultClass = '';
+                let resultText = (playerScore || opponentScore) ? 'Draw' : 'Not played';
+                if (sameName(match.winner_name, playerName)) {
+                    resultClass = 'win';
+                    resultText = 'Win';
+                } else if (sameName(match.winner_name, opponentName)) {
+                    resultClass = 'loss';
+                    resultText = 'Loss';
+                }
+
+                // Format date
+                let dateStr = match.tournament_date || 'N/A';
+                let dateDisplay = dateStr;
+                if (dateStr !== 'N/A' && dateStr) {
+                    try {
+                        const date = parseLocalDate(dateStr);
+                        if (date && !isNaN(date.getTime())) {
+                            dateDisplay = date.toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric'
+                            });
+                        }
+                    } catch (e) {
+                        // Keep original if parsing fails
+                    }
+                }
+
+                // Make date a link to tournament if tournament_id is available
+                const tournamentId = match.tournament_id;
+                const dateCell = tournamentId
+                    ? `<a href="/stats/tournament/${tournamentId}" class="tournament-date-link">${dateDisplay}</a>`
+                    : dateDisplay;
+
+                // Format ratings
+                const playerRatingStr = playerRating !== null && playerRating !== undefined ? playerRating.toString() : 'N/A';
+                const opponentRatingStr = opponentRating !== null && opponentRating !== undefined ? opponentRating.toString() : 'N/A';
+
+                html += `
+                    <tr>
+                        <td>${dateCell}</td>
+                        <td class="r num">${playerRatingStr}</td>
+                        <td class="c score">${(playerScore || opponentScore) ? `${playerScore || 0}–${opponentScore || 0}` : '—'}</td>
+                        <td class="r num">${opponentRatingStr}</td>
+                        <td><span class="result ${resultClass || 'none'}">${resultText}</span></td>
+                    </tr>
+                `;
+            });
+
+            html += '</tbody></table>';
+            tableDiv.innerHTML = html;
+
+            // Display pagination if data provided
+            if (paginationData) {
+                displayH2HPagination(paginationData);
+            }
+        }
+
+        function displayH2HPagination(data) {
+            const paginationDiv = document.getElementById('h2hPagination');
+
+            if (!data || data.total === 0 || data.total_pages <= 1) {
+                paginationDiv.style.display = 'none';
+                return;
+            }
+
+            paginationDiv.style.display = 'flex';
+
+            const page = data.page || 1;
+            const total = data.total || 0;
+            const totalPages = data.total_pages || 0;
+            const pageSize = data.page_size || 20;
+
+            const start = (page - 1) * pageSize + 1;
+            const end = Math.min(page * pageSize, total);
+
+            // Calculate page numbers to show
+            const maxPagesToShow = 7;
+            let startPage = Math.max(1, page - Math.floor(maxPagesToShow / 2));
+            let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+
+            if (endPage - startPage < maxPagesToShow - 1) {
+                startPage = Math.max(1, endPage - maxPagesToShow + 1);
+            }
+
+            let html = `
+                <div class="pagination-info">
+                    Showing ${start}-${end} of ${total} matches
+                </div>
+                <div class="pagination-controls">
+                    <button class="pagination-btn" onclick="goToH2HPage(${page - 1})" ${page === 1 ? 'disabled' : ''}>
+                        Previous
+                    </button>
+                    <div class="page-numbers">
+            `;
+
+            // First page
+            if (startPage > 1) {
+                html += `<span class="page-number ${1 === page ? 'active' : ''}" onclick="goToH2HPage(1)">1</span>`;
+                if (startPage > 2) {
+                    html += `<span class="page-number" style="cursor: default; border: none;">...</span>`;
+                }
+            }
+
+            // Page numbers
+            for (let i = startPage; i <= endPage; i++) {
+                html += `<span class="page-number ${i === page ? 'active' : ''}" onclick="goToH2HPage(${i})">${i}</span>`;
+            }
+
+            // Last page
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) {
+                    html += `<span class="page-number" style="cursor: default; border: none;">...</span>`;
+                }
+                html += `<span class="page-number ${totalPages === page ? 'active' : ''}" onclick="goToH2HPage(${totalPages})">${totalPages}</span>`;
+            }
+
+            html += `
+                    </div>
+                    <button class="pagination-btn" onclick="goToH2HPage(${page + 1})" ${page === totalPages ? 'disabled' : ''}>
+                        Next
+                    </button>
+                </div>
+            `;
+
+            paginationDiv.innerHTML = html;
+        }
+
+        async function loadMatches(page = 1) {
+            currentPage = page;
+            const tournamentId = currentTournamentId;
+            let path = `/matches?page=${page}&page_size=${pageSize}`;
+            if (tournamentId !== null && tournamentId !== undefined) {
+                path += `&tournament_id=${tournamentId}`;
+            }
+            await loadSection('matches', path, data => {
+                totalMatches = data.total || 0;
+                totalPages = data.total_pages || 0;
+                currentPage = data.page || page;
+                displayMatches(data.matches || []);
+                displayPagination(data);
+            }, () => tournamentId === currentTournamentId && page === currentPage);
+        }
+
+        function goToPage(page) {
+            if (page >= 1 && page <= totalPages) {
+                loadMatches(page);
+            }
+        }
+
+        async function updateChart(daysBack) {
+            // Update active button
+            document.querySelectorAll('.timeline-selector .timeline-btn').forEach(btn => {
+                btn.classList.remove('active');
+                const btnDays = btn.getAttribute('data-days');
+                if ((daysBack === null && btnDays === 'null') ||
+                    (daysBack !== null && btnDays === String(daysBack))) {
+                    btn.classList.add('active');
+                }
+            });
+
+            // Update chart filter
+            chartDaysBack = daysBack;
+
+            // Re-render chart with filtered data
+            if (allRatingData) {
+                displayRatingChart(allRatingData, daysBack);
+            }
+
+            // Update stats based on timespan
+            await updateStats(daysBack);
+
+            // Update performance chart with new filter
+            loadPerformanceChart(daysBack);
+        }
+
+        async function loadPerformanceChart(daysBack = null) {
+            const filter = daysBack ? `?days_back=${daysBack}` : '';
+            await loadSection('performance-chart', '/performance-vs-rating-ranges' + filter, displayPerformanceChart,
+                () => daysBack === chartDaysBack);
+        }
+
+        /** Shows a message in place of a chart; without one, shows the chart again */
+        function chartMessage(canvasId, message) {
+            const canvas = document.getElementById(canvasId);
+            let box = canvas.parentElement.querySelector('.no-data');
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'no-data';
+                canvas.parentElement.appendChild(box);
+            }
+            box.textContent = message || '';
+            box.style.display = message ? 'block' : 'none';
+            canvas.style.display = message ? 'none' : 'block';
+        }
+
+        function displayPerformanceChart(data) {
+            const box = document.getElementById('performanceBars');
+
+            // From the weakest opponents to the strongest
+            const ranges = [
+                ['100_plus_lower', 'Much lower rated', '100+ points below'],
+                ['50_100_lower', 'Lower rated', '50 to 100 below'],
+                ['similar', 'Similar rating', 'within 50 points'],
+                ['50_100_higher', 'Higher rated', '50 to 100 above'],
+                ['100_plus_higher', 'Much higher rated', '100+ points above']
+            ];
+
+            if (!ranges.some(([key]) => (data[key]?.total || 0) > 0)) {
+                box.innerHTML = '<div class="no-data">No match data available for performance analysis</div>';
+                return;
+            }
+
+            let html = '<div class="bands">';
+            ranges.forEach(([key, label, detail]) => {
+                const total = data[key]?.total || 0;
+                const wins = data[key]?.wins || 0;
+                const rate = total ? Math.round(data[key].win_rate || 0) : 0;
+                html += `
+                    <div class="band${total ? '' : ' empty'}">
+                        <div class="band-label">${label}<small>${detail}</small></div>
+                        <div class="band-track"><i style="width: ${rate}%"></i></div>
+                        <div class="band-value">${total ? `<b>${rate}%</b>${wins} of ${total}` : '<b>–</b>no matches'}</div>
+                    </div>
+                `;
+            });
+            html += `</div><p class="bands-note">Matches won, ${periodLabel()}. The dashed line marks 50%.</p>`;
+            box.innerHTML = html;
+        }
+
+        async function updateStats(daysBack) {
+            const filter = daysBack ? `?days_back=${daysBack}` : '';
+            const isChosen = () => daysBack === chartDaysBack;
+            await loadSection('stats', '/match-stats' + filter, stats => {
+                if (!daysBack) allTimeStats = stats;
+                if (isChosen()) lastStats = stats;
+                if (lastStats) displayStats(lastStats);
+            }, () => !daysBack || isChosen());  // the headline always needs the all-time numbers
+        }
+
+        function displayPagination(data) {
+            const paginationDiv = document.getElementById('pagination');
+
+            if (!data || data.total === 0 || data.total_pages <= 1) {
+                paginationDiv.style.display = 'none';
+                return;
+            }
+
+            paginationDiv.style.display = 'flex';
+
+            const page = data.page || 1;
+            const total = data.total || 0;
+            const totalPages = data.total_pages || 0;
+            const pageSize = data.page_size || 20;
+
+            const start = (page - 1) * pageSize + 1;
+            const end = Math.min(page * pageSize, total);
+
+            // Calculate page numbers to show
+            const maxPagesToShow = 7;
+            let startPage = Math.max(1, page - Math.floor(maxPagesToShow / 2));
+            let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+
+            if (endPage - startPage < maxPagesToShow - 1) {
+                startPage = Math.max(1, endPage - maxPagesToShow + 1);
+            }
+
+            let html = `
+                <div class="pagination-info">
+                    Showing ${start}-${end} of ${total} matches
+                </div>
+                <div class="pagination-controls">
+                    <button class="pagination-btn" onclick="goToPage(${page - 1})" ${page === 1 ? 'disabled' : ''}>
+                        Previous
+                    </button>
+                    <div class="page-numbers">
+            `;
+
+            // First page
+            if (startPage > 1) {
+                html += `<span class="page-number ${1 === page ? 'active' : ''}" onclick="goToPage(1)">1</span>`;
+                if (startPage > 2) {
+                    html += `<span class="page-number" style="cursor: default; border: none;">...</span>`;
+                }
+            }
+
+            // Page numbers
+            for (let i = startPage; i <= endPage; i++) {
+                html += `<span class="page-number ${i === page ? 'active' : ''}" onclick="goToPage(${i})">${i}</span>`;
+            }
+
+            // Last page
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) {
+                    html += `<span class="page-number" style="cursor: default; border: none;">...</span>`;
+                }
+                html += `<span class="page-number ${totalPages === page ? 'active' : ''}" onclick="goToPage(${totalPages})">${totalPages}</span>`;
+            }
+
+            html += `
+                    </div>
+                    <button class="pagination-btn" onclick="goToPage(${page + 1})" ${page === totalPages ? 'disabled' : ''}>
+                        Next
+                    </button>
+                </div>
+            `;
+
+            paginationDiv.innerHTML = html;
+        }
+
+        function displayStats(periodStats) {
+            const cards = document.getElementById('statsCards');
+            const stats = allTimeStats || periodStats;
+
+            // Format date helper (uses parseLocalDate to avoid timezone issues)
+            function formatDate(dateStr) {
+                if (!dateStr) return 'N/A';
+                try {
+                    const date = parseLocalDate(dateStr);
+                    if (date && !isNaN(date.getTime())) {
+                        return date.toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric'
+                        });
+                    }
+                } catch (e) {
+                    // Keep original if parsing fails
+                }
+                return dateStr;
+            }
+
+            // Get current rating from rating history (latest rating_post, fallback to rating_pre)
+            let currentRating = 'N/A';
+            if (allRatingData && allRatingData.raw_data && allRatingData.raw_data.length > 0) {
+                const rawData = allRatingData.raw_data;
+                // Sort by date descending to get the most recent
+                const sortedData = [...rawData].sort((a, b) => {
+                    const dateA = parseLocalDate(a.tournament_date || a.date);
+                    const dateB = parseLocalDate(b.tournament_date || b.date);
+                    if (!dateA || !dateB) return 0;
+                    return dateB - dateA;
+                });
+                // Get the most recent rating_post, fallback to rating_pre if rating_post is missing
+                for (const entry of sortedData) {
+                    if (entry.rating_post !== null && entry.rating_post !== undefined && entry.rating_post !== '') {
+                        currentRating = entry.rating_post;
+                        break;
+                    } else if (entry.rating_pre !== null && entry.rating_pre !== undefined && entry.rating_pre !== '') {
+                        // Fallback to rating_pre if rating_post is missing
+                        currentRating = entry.rating_pre;
+                        break;
+                    }
+                }
+            }
+
+            // Find highest rating date from rating history
+            let highestRatingDate = null;
+            if (stats.highest_rating !== null && stats.highest_rating !== undefined && stats.highest_rating !== '' && allRatingData && allRatingData.raw_data) {
+                const rawData = allRatingData.raw_data;
+                // Find the entry where rating_post equals highest_rating
+                for (const entry of rawData) {
+                    if (entry.rating_post !== null && entry.rating_post !== undefined && entry.rating_post !== '') {
+                        try {
+                            const ratingVal = parseInt(entry.rating_post);
+                            if (ratingVal === parseInt(stats.highest_rating)) {
+                                highestRatingDate = entry.tournament_date || entry.date;
+                                break;
+                            }
+                        } catch (e) {
+                            // Skip invalid ratings
+                        }
+                    }
+                }
+            }
+
+            // Always use all-time top-rated win if available, otherwise use stats value
+            const topRatedWinToDisplay = allTimeTopRatedWin !== null ? allTimeTopRatedWin : stats.top_rated_win;
+            const topRatedWinInfoToDisplay = allTimeTopRatedWinInfo !== null ? allTimeTopRatedWinInfo : stats.top_rated_win_info;
+
+            const has = v => v !== null && v !== undefined && v !== '';
+            cards.innerHTML = `
+                <div class="scoreboard">
+                    <div class="stat-card lead">
+                        <div class="value">${currentRating}</div>
+                        <div class="label">Current Rating</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="value">${has(stats.highest_rating) ? stats.highest_rating : 'N/A'}</div>
+                        <div class="label">Highest Rating</div>
+                        ${highestRatingDate ? `
+                            <div class="sub-info">${formatDate(highestRatingDate)}</div>
+                        ` : ''}
+                    </div>
+                    <div class="stat-card">
+                        <div class="value">${has(stats.ranking) ? `#${stats.ranking}` : 'N/A'}</div>
+                        <div class="label">Rank</div>
+                        ${(stats.ranking && stats.total_players > 0) ? `
+                            <div class="sub-info"><span class="chip">Top ${Math.ceil((stats.ranking / stats.total_players) * 100)}%</span></div>
+                        ` : ''}
+                    </div>
+                    <div class="stat-card">
+                        <div class="value">${has(topRatedWinToDisplay) ? topRatedWinToDisplay : 'N/A'}</div>
+                        <div class="label">Top Rated Win</div>
+                        ${topRatedWinInfoToDisplay ? `
+                            <div class="sub-info">${createPlayerLink(topRatedWinInfoToDisplay.opponent_name || 'Unknown')}</div>
+                            <div class="sub-info">${formatDate(topRatedWinInfoToDisplay.date)}</div>
+                        ` : ''}
+                    </div>
+                </div>
+                <p class="meta-line">Playing since <b>${formatDate(stats.date_joined)}</b> · Last match <b>${formatDate(stats.last_match_date)}</b></p>
+            `;
+
+            // Wins, losses and nights follow the period buttons, so they sit under the chart
+            const wins = periodStats.wins || 0;
+            const losses = periodStats.losses || 0;
+            const winPct = periodStats.win_percentage || 0;
+            const nights = periodStats.total_tournaments || 0;
+            document.getElementById('recordCard').innerHTML = `
+                <div class="record">
+                    <h3>Record <span class="aside">${periodLabel()}</span></h3>
+                    <div class="big">${winPct.toFixed(1)}%<small>of matches won</small></div>
+                    <div class="share" role="img" aria-label="${wins} wins, ${losses} losses"><i style="width: ${(wins + losses) ? (wins / (wins + losses)) * 100 : 0}%"></i></div>
+                    <div class="share-labels"><span><b>${wins}</b>${wins === 1 ? 'win' : 'wins'}</span><span><b>${losses}</b>${losses === 1 ? 'loss' : 'losses'}</span></div>
+                    <p class="record-nights"><b>${nights}</b> round ${nights === 1 ? 'robin' : 'robins'} played</p>
+                </div>
+            `;
+        }
+
+        /** The period chosen above the rating chart, in words */
+        function periodLabel() {
+            if (chartDaysBack === 180) return 'last 6 months';
+            if (chartDaysBack === 365) return 'last year';
+            return 'all time';
+        }
+
+        function displayRatingChart(data, daysBack = null) {
+            const ctx = document.getElementById('ratingChart').getContext('2d');
+            chartMessage('ratingChart', null);
+            document.getElementById('ratingChangeIndicator').innerHTML = '';
+
+            if (!data.chart_data || !data.chart_data.labels || data.chart_data.labels.length === 0) {
+                chartMessage('ratingChart', 'No rating history available');
+                return;
+            }
+
+            if (ratingChart) {
+                ratingChart.destroy();
+            }
+
+            // Create continuous time axis using time scale
+            const rawData = data.raw_data || [];
+            if (rawData.length === 0) {
+                chartMessage('ratingChart', 'No rating history available');
+                return;
+            }
+
+            // Filter by date if daysBack is provided
+            let filteredData = rawData;
+            if (daysBack !== null && daysBack !== undefined) {
+                const cutoffDate = new Date();
+                cutoffDate.setDate(cutoffDate.getDate() - daysBack);
+                filteredData = rawData.filter(entry => {
+                    const dateStr = entry.tournament_date || entry.date;
+                    if (!dateStr) return false;
+                    const entryDate = parseLocalDate(dateStr);
+                    if (!entryDate) return false;
+                    return entryDate >= cutoffDate;
+                });
+            }
+
+            if (filteredData.length === 0) {
+                chartMessage('ratingChart', 'No rating history available for selected time period');
+                return;
+            }
+
+            // Parse dates and ratings, converting rating_post to number
+            const chartData = filteredData.map(entry => {
+                const dateStr = entry.tournament_date || entry.date;
+                if (!dateStr) return null;
+                const date = parseLocalDate(dateStr);
+                if (!date) return null;
+
+                // Convert rating_post to number (handle string values)
+                let rating = entry.rating_post;
+                if (rating === null || rating === undefined || rating === '') {
+                    return null;
+                }
+
+                // Convert to number if it's a string
+                if (typeof rating === 'string') {
+                    rating = parseFloat(rating);
+                    if (isNaN(rating)) {
+                        return null;
+                    }
+                }
+
+                return {
+                    x: date,
+                    y: rating,
+                    dateStr: dateStr, // Keep original date string for deduplication
+                    entry: entry // Keep full entry for reference
+                };
+            }).filter(d => d !== null && d.y !== null && d.y !== undefined && !isNaN(d.y));
+
+            if (chartData.length === 0) {
+                chartMessage('ratingChart', 'No rating history available');
+                return;
+            }
+
+            // Sort by date
+            chartData.sort((a, b) => a.x - b.x);
+
+            // Deduplicate: if multiple entries for the same date, keep the one with the latest rating_post
+            // This handles cases where reimporting might have created duplicate entries
+            const deduplicatedData = [];
+            const dateMap = new Map();
+
+            for (const point of chartData) {
+                const dateKey = point.dateStr || point.x.getTime().toString();
+                const existing = dateMap.get(dateKey);
+
+                if (!existing) {
+                    dateMap.set(dateKey, point);
+                    deduplicatedData.push(point);
+                } else {
+                    // If same date, keep the one with higher rating_post (more recent data)
+                    if (point.y > existing.y) {
+                        const index = deduplicatedData.indexOf(existing);
+                        deduplicatedData[index] = point;
+                        dateMap.set(dateKey, point);
+                    }
+                }
+            }
+
+            // Use deduplicated data
+            const finalChartData = deduplicatedData.map(d => ({
+                x: d.x,
+                y: d.y
+            }));
+
+            // Calculate rating change in the selected timeframe
+            let ratingChange = 0;
+            let ratingChangeText = '';
+            const ratingChangeIndicator = document.getElementById('ratingChangeIndicator');
+
+            if (finalChartData.length > 0) {
+                // Get first and last rating in the sorted chart data (chronologically)
+                const firstRating = finalChartData[0].y;
+                const lastRating = finalChartData[finalChartData.length - 1].y;
+
+                if (firstRating !== null && firstRating !== undefined &&
+                    lastRating !== null && lastRating !== undefined) {
+                    ratingChange = lastRating - firstRating;
+
+                    if (ratingChange > 0) {
+                        ratingChangeText = `<span class="delta up">+${ratingChange} points</span>`;
+                    } else if (ratingChange < 0) {
+                        ratingChangeText = `<span class="delta down">−${Math.abs(ratingChange)} points</span>`;
+                    } else {
+                        ratingChangeText = `<span class="delta flat">0 points</span>`;
+                    }
+                }
+            }
+
+            // Display rating change indicator
+            if (ratingChangeIndicator) {
+                ratingChangeIndicator.innerHTML = ratingChangeText || '';
+            }
+
+            // Get min and max dates for axis bounds
+            const dates = finalChartData.map(d => d.x);
+            const minDate = new Date(Math.min(...dates));
+            const maxDate = new Date(Math.max(...dates));
+
+            // Add small padding for cleaner appearance (about 2% of date range)
+            const dateRange = maxDate - minDate;
+            const padding = dateRange * 0.02; // 2% padding
+            const minDateWithPadding = new Date(minDate.getTime() - padding);
+            const maxDateWithPadding = new Date(maxDate.getTime() + padding);
+
+            // The peak is marked in orange; single nights get dots only when there are few of them
+            const peakIndex = finalChartData.reduce((best, d, i, all) => d.y > all[best].y ? i : best, 0);
+            const showDots = finalChartData.length <= 60;
+            const narrow = window.innerWidth < 600;
+            const fill = ctx.createLinearGradient(0, 0, 0, ctx.canvas.parentElement.clientHeight || 320);
+            fill.addColorStop(0, 'rgba(31, 78, 157, 0.28)');
+            fill.addColorStop(1, 'rgba(31, 78, 157, 0.02)');
+
+            ratingChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [{
+                        label: 'Rating',
+                        data: finalChartData,
+                        borderColor: '#1f4e9d',
+                        borderWidth: 2,
+                        backgroundColor: fill,
+                        tension: 0.1,
+                        fill: true,
+                        spanGaps: false,
+                        pointRadius: c => c.dataIndex === peakIndex ? 6 : (showDots ? 3 : 0),
+                        pointHoverRadius: 6,
+                        pointHitRadius: 8,
+                        pointBackgroundColor: c => c.dataIndex === peakIndex ? '#f7941d' : '#1f4e9d',
+                        pointBorderColor: c => c.dataIndex === peakIndex ? '#132f63' : '#fff',
+                        pointBorderWidth: c => c.dataIndex === peakIndex ? 2 : 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        zoom: {
+                            pan: {
+                                enabled: true,
+                                mode: 'x',
+                                modifierKey: null
+                            },
+                            zoom: {
+                                wheel: {
+                                    enabled: true,
+                                    modifierKey: 'ctrl'
+                                },
+                                pinch: {
+                                    enabled: true
+                                },
+                                mode: 'x',
+                                drag: {
+                                    enabled: true,
+                                    modifierKey: null,
+                                    backgroundColor: 'rgba(31, 78, 157, 0.12)',
+                                    borderColor: 'rgba(31, 78, 157, 0.45)',
+                                    borderWidth: 1
+                                }
+                            },
+                            limits: {
+                                x: {
+                                    min: minDateWithPadding.getTime(),
+                                    max: maxDateWithPadding.getTime()
+                                }
+                            }
+                        },
+                        tooltip: {
+                            enabled: false,
+                            external: function(context) {
+                                const {chart, tooltip} = context;
+                                let tooltipEl = document.getElementById('chartTooltip');
+
+                                if (!tooltipEl) {
+                                    tooltipEl = document.createElement('div');
+                                    tooltipEl.id = 'chartTooltip';
+                                    tooltipEl.style.cssText = 'position: fixed; background: #fff; border: 1px solid #132f63; border-radius: 4px; padding: 8px 12px; pointer-events: none; opacity: 0; z-index: 1000; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-family: "PT Sans Narrow", sans-serif; transform: translate(-50%, -100%);';
+                                    document.body.appendChild(tooltipEl);
+                                }
+
+                                if (tooltip.opacity === 0) {
+                                    tooltipEl.style.opacity = '0';
+                                    return;
+                                }
+
+                                const dataPoint = tooltip.dataPoints[0];
+                                if (!dataPoint) {
+                                    tooltipEl.style.opacity = '0';
+                                    return;
+                                }
+
+                                const value = dataPoint.parsed.y;
+                                const index = dataPoint.dataIndex;
+                                const date = new Date(dataPoint.parsed.x);
+
+                                // Calculate change from previous point
+                                let changeHtml = '';
+                                if (index > 0 && finalChartData[index - 1]) {
+                                    const previousValue = finalChartData[index - 1].y;
+                                    const change = value - previousValue;
+
+                                    if (change > 0) {
+                                        changeHtml = ` <span style="color: #1b7a3d; font-weight: bold;">+${change}</span>`;
+                                    } else if (change < 0) {
+                                        changeHtml = ` <span style="color: #b3261e; font-weight: bold;">−${Math.abs(change)}</span>`;
+                                    } else {
+                                        changeHtml = ` <span style="color: #5f6368;">0</span>`;
+                                    }
+                                }
+
+                                const title = date.toLocaleDateString('en-US', {
+                                    month: 'long',
+                                    day: 'numeric',
+                                    year: 'numeric'
+                                });
+
+                                tooltipEl.innerHTML = `
+                                    <div style="font-weight: bold; color: #222; font-size: 1.1em; text-align: center; margin-bottom: 6px; border-bottom: 1px solid #ddd; padding-bottom: 6px;">${title}</div>
+                                    <div style="color: #132f63; font-weight: bold; font-size: 1.3em; text-align: center;">${value}${changeHtml}</div>
+                                `;
+
+                                const position = chart.canvas.getBoundingClientRect();
+
+                                // Calculate tooltip position relative to viewport (since we're using position: fixed)
+                                const left = position.left + tooltip.caretX;
+                                const top = position.top + tooltip.caretY;
+
+                                tooltipEl.style.opacity = '1';
+                                tooltipEl.style.left = left + 'px';
+                                tooltipEl.style.top = top + 'px';
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: {
+                                display: false
+                            },
+                            ticks: {
+                                color: '#5f6368',
+                                maxTicksLimit: 7,
+                                callback: function(value) {
+                                    // Remove commas from rating numbers - just return the number as string
+                                    return value.toString();
+                                }
+                            },
+                            border: {
+                                display: false
+                            },
+                            grid: {
+                                color: '#ece7de'
+                            }
+                        },
+                        x: {
+                            type: 'time',
+                            time: {
+                                unit: 'day',
+                                displayFormats: {
+                                    day: (daysBack && daysBack <= 365) ? 'MMM d' : 'MMM yyyy'
+                                },
+                                tooltipFormat: 'MMM d, yyyy'
+                            },
+                            min: minDateWithPadding.getTime(),
+                            max: maxDateWithPadding.getTime(),
+                            title: {
+                                display: false
+                            },
+                            offset: true,
+                            bounds: 'data',
+                            ticks: {
+                                color: '#5f6368',
+                                maxRotation: 0,
+                                minRotation: 0,
+                                autoSkip: true,
+                                maxTicksLimit: narrow ? 4 : 8
+                            },
+                            border: {
+                                color: '#132f63',
+                                width: 2
+                            },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function displayMatches(matches) {
+            const tableDiv = document.getElementById('matchesTable');
+            const statsDiv = document.getElementById('matchesStats');
+
+            if (!matches || matches.length === 0) {
+                tableDiv.innerHTML = '<div class="no-data">No matches found</div>';
+                statsDiv.innerHTML = '';
+                return;
+            }
+
+            // Calculate win/loss statistics (excluding draws)
+            let wins = 0;
+            let losses = 0;
+
+            matches.forEach(match => {
+                if (sameName(match.winner_name, playerName)) {
+                    wins++;
+                } else if (match.winner_name && !sameName(match.winner_name, playerName)) {
+                    losses++;
+                }
+                // Draws are ignored
+            });
+
+            // Display statistics
+            const nightId = matches[0].tournament_id;
+            statsDiv.innerHTML = `
+                <p class="night-line">
+                    <span><b>${wins}</b> won</span>
+                    <span><b>${losses}</b> lost</span>
+                    ${nightId ? `<a class="btn" href="/stats/tournament/${nightId}">Full results for this night</a>` : ''}
+                </p>
+            `;
+
+            // Group matches by tournament_id
+            const matchesByTournament = {};
+            matches.forEach(match => {
+                const tournamentId = match.tournament_id || 'no-tournament';
+                if (!matchesByTournament[tournamentId]) {
+                    matchesByTournament[tournamentId] = [];
+                }
+                matchesByTournament[tournamentId].push(match);
+            });
+
+            let html = '';
+
+            // Process matches grouped by tournament
+            Object.keys(matchesByTournament).forEach(tournamentId => {
+                const tournamentMatches = matchesByTournament[tournamentId];
+                const firstMatch = tournamentMatches[0];
+
+                // More than one night in the list: each further table gets its own link
+                if (firstMatch.tournament_id && String(firstMatch.tournament_id) !== String(matches[0].tournament_id)) {
+                    html += `<p class="night-line" style="margin-top: 20px;"><a class="btn" href="/stats/tournament/${firstMatch.tournament_id}">Full results for this night</a></p>`;
+                }
+
+                // Table for this tournament group
+                html += '<table class="night-table"><thead><tr><th>Date</th><th>Opponent</th><th class="r">Rating</th><th class="c">Score</th><th>Result</th></tr></thead><tbody>';
+
+                tournamentMatches.forEach((match) => {
+
+                    const isPlayer1 = sameName(match.player1_name, playerName);
+                    const opponent = isPlayer1 ? (match.player2_name || 'Unknown') : (match.player1_name || 'Unknown');
+                    const playerScore = isPlayer1 ? (match.player1_score || 0) : (match.player2_score || 0);
+                    const opponentScore = isPlayer1 ? (match.player2_score || 0) : (match.player1_score || 0);
+                    const opponentRating = isPlayer1 ? match.player2_rating : match.player1_rating;
+
+                    // Determine winner from scores if winner_name is not set
+                    let isWin = false;
+                    let isLoss = false;
+
+                    if (match.winner_name) {
+                        isWin = sameName(match.winner_name, playerName);
+                        isLoss = match.winner_name && !sameName(match.winner_name, playerName);
+                    } else {
+                        // Fallback: determine from scores
+                        if (playerScore > opponentScore) {
+                            isWin = true;
+                        } else if (playerScore < opponentScore) {
+                            isLoss = true;
+                        }
+                    }
+
+                    let resultClass = '';
+                    let resultText = (playerScore || opponentScore) ? 'Draw' : 'Not played';
+                    if (isWin) {
+                        resultClass = 'win';
+                        resultText = 'Win';
+                    } else if (isLoss) {
+                        resultClass = 'loss';
+                        resultText = 'Loss';
+                    }
+
+                    // Format date
+                    let dateStr = match.tournament_date || 'N/A';
+                    let dateDisplay = dateStr;
+                    if (dateStr !== 'N/A' && dateStr) {
+                        try {
+                            const date = parseLocalDate(dateStr);
+                            if (date && !isNaN(date.getTime())) {
+                                dateDisplay = date.toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric'
+                                });
+                            }
+                        } catch (e) {
+                            console.error('Error parsing date:', dateStr, e);
+                            // Keep original if parsing fails
+                        }
+                    }
+
+                    // Make date a link to tournament if tournament_id is available
+                    const tournamentId = match.tournament_id;
+                    const dateCell = tournamentId
+                        ? `<a href="/stats/tournament/${tournamentId}" class="tournament-date-link">${dateDisplay}</a>`
+                        : dateDisplay;
+
+                    // Format opponent rating
+                    const opponentRatingStr = opponentRating !== null && opponentRating !== undefined ? opponentRating.toString() : 'N/A';
+
+                    html += `
+                        <tr>
+                            <td>${dateCell}</td>
+                            <td>${createPlayerLink(opponent)}</td>
+                            <td class="r num">${opponentRatingStr}</td>
+                            <td class="c score">${(playerScore || opponentScore) ? `${playerScore}–${opponentScore}` : '—'}</td>
+                            <td><span class="result ${resultClass || 'none'}">${resultText}</span></td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table>';
+            });
+            tableDiv.innerHTML = html;
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function createPlayerLink(playerName) {
+            if (!playerName || playerName === 'Unknown') {
+                return escapeHtml(playerName || 'Unknown');
+            }
+            const encodedName = encodeURIComponent(playerName);
+            return `<a href="/stats/player/${encodedName}">${escapeHtml(playerName)}</a>`;
+        }
+
+        function displayTournamentCalendar(tournaments) {
+            const calendarDiv = document.getElementById('tournamentCalendar');
+
+            if (!tournaments || tournaments.length === 0) {
+                calendarDiv.innerHTML = '<div class="no-data">No round robin data available</div>';
+                return;
+            }
+
+            // Parse all tournaments and find the first attended tournament
+            const allTournaments = [];
+            let firstAttendedYear = null;
+
+            tournaments.forEach(tournament => {
+                if (!tournament.tournament_date) return;
+
+                const dateStr = tournament.tournament_date.split('T')[0]; // Get YYYY-MM-DD part
+                const dateParts = dateStr.split('-');
+                if (dateParts.length !== 3) return;
+
+                const year = parseInt(dateParts[0]);
+                const month = parseInt(dateParts[1]) - 1; // 0-indexed for Date
+                const day = parseInt(dateParts[2]);
+
+                if (isNaN(year) || isNaN(month) || isNaN(day)) return;
+
+                const tournamentData = {
+                    year: year,
+                    month: month,
+                    day: day,
+                    date: new Date(year, month, day),
+                    attended: tournament.attended || false,
+                    tournament_id: tournament.tournament_id,
+                    source_url: tournament.source_url
+                };
+
+                allTournaments.push(tournamentData);
+
+                // Track first attended tournament year
+                if (tournament.attended && (firstAttendedYear === null || year < firstAttendedYear)) {
+                    firstAttendedYear = year;
+                }
+            });
+
+            // Filter out years before first attended tournament
+            const filteredTournaments = firstAttendedYear === null
+                ? allTournaments
+                : allTournaments.filter(t => t.year >= firstAttendedYear);
+
+            if (filteredTournaments.length === 0) {
+                calendarDiv.innerHTML = '<div class="no-data">No round robin data available</div>';
+                return;
+            }
+
+            // Group tournaments by year
+            const tournamentsByYear = {};
+            filteredTournaments.forEach(t => {
+                if (!tournamentsByYear[t.year]) {
+                    tournamentsByYear[t.year] = [];
+                }
+                tournamentsByYear[t.year].push(t);
+            });
+
+            // Sort years descending
+            const years = Object.keys(tournamentsByYear).map(y => parseInt(y)).sort((a, b) => b - a);
+
+            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+            let html = '<p class="calendar-legend"><span><span class="calendar-date attended">12</span>Played</span><span><span class="calendar-date not-attended">19</span>Held, did not play</span><span>Each date opens the original result.</span></p>';
+            html += '<div class="tournament-calendar">';
+
+            years.forEach(year => {
+                const yearTournaments = tournamentsByYear[year];
+
+                // Group by month (0-11 for Jan-Dec)
+                const tournamentsByMonth = {};
+                yearTournaments.forEach(t => {
+                    if (!tournamentsByMonth[t.month]) {
+                        tournamentsByMonth[t.month] = [];
+                    }
+                    tournamentsByMonth[t.month].push(t);
+                });
+
+                // Sort dates within each month
+                Object.keys(tournamentsByMonth).forEach(month => {
+                    tournamentsByMonth[month].sort((a, b) => a.day - b.day);
+                });
+
+                const played = yearTournaments.filter(t => t.attended).length;
+                // The two newest years start open; older ones open on click
+                html += `<details class="calendar-year"${years.indexOf(year) < 2 ? ' open' : ''}><summary>${year}<small>played ${played} of ${yearTournaments.length} nights</small></summary><div class="calendar-months">`;
+
+                // Show all 12 months in order (Jan to Dec, left to right)
+                for (let month = 0; month < 12; month++) {
+                    const monthTournaments = tournamentsByMonth[month] || [];
+
+                    html += '<div class="calendar-month">';
+                    html += `<div class="calendar-month-header">${monthNames[month]}</div>`;
+                    html += '<div class="calendar-month-dates">';
+
+                    if (monthTournaments.length > 0) {
+                        monthTournaments.forEach(t => {
+                            const dateClass = t.attended ? 'attended' : 'not-attended';
+                            const link = escapeHtml(t.source_url || '#');
+                            const dayStr = t.day.toString().padStart(2, '0');
+                            const title = t.attended ? `Attended - ${monthNames[t.month]} ${t.day}, ${year}` : `Did not attend - ${monthNames[t.month]} ${t.day}, ${year}`;
+                            html += `<a href="${link}" target="_blank" rel="noopener" class="calendar-date ${dateClass}" title="${title}">${dayStr}</a>`;
+                        });
+                    }
+
+                    html += '</div></div>';
+                }
+
+                html += '</div></details>';
+            });
+
+            html += '</div>';
+            calendarDiv.innerHTML = html;
+        }
+
+        // Section Navigation
+        function initSectionNavigation() {
+            const sectionNav = document.getElementById('sectionNav');
+            const backToTop = document.getElementById('backToTop');
+            const sections = document.querySelectorAll('.section-anchor');
+            const navLinks = document.querySelectorAll('.section-nav-link');
+
+            // Show/hide navigation based on scroll
+            function handleScroll() {
+                const scrollY = window.scrollY;
+
+                // Show section nav after scrolling past header
+                if (scrollY > 200) {
+                    sectionNav.classList.add('show');
+                } else {
+                    sectionNav.classList.remove('show');
+                }
+
+                // Show back to top button
+                if (scrollY > 500) {
+                    backToTop.classList.add('show');
+                } else {
+                    backToTop.classList.remove('show');
+                }
+
+                // Update active section based on scroll position
+                let currentSection = '';
+                sections.forEach(section => {
+                    const sectionTop = section.offsetTop - 100;
+                    const sectionHeight = section.offsetHeight;
+                    if (scrollY >= sectionTop && scrollY < sectionTop + sectionHeight) {
+                        currentSection = section.id;
+                    }
+                });
+
+                // Update active nav link
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href') === '#' + currentSection) {
+                        link.classList.add('active');
+                    }
+                });
+            }
+
+            // Smooth scroll for nav links
+            navLinks.forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const targetId = this.getAttribute('href').substring(1);
+                    const targetSection = document.getElementById(targetId);
+                    if (targetSection) {
+                        const offsetTop = targetSection.offsetTop - 80;
+                        window.scrollTo({
+                            top: offsetTop,
+                            behavior: 'smooth'
+                        });
+                    }
+                });
+            });
+
+            // Back to top button
+            backToTop.addEventListener('click', function() {
+                window.scrollTo({
+                    top: 0,
+                    behavior: 'smooth'
+                });
+            });
+
+            // Listen for scroll events
+            window.addEventListener('scroll', handleScroll);
+            handleScroll(); // Initial check
+        }
+
+        // Load data on page load
+        loadPlayerData();
+
+        // Initialize section navigation after content loads
+        setTimeout(() => {
+            initSectionNavigation();
+        }, 500);
+    </script>
+</body>
+</html>
+

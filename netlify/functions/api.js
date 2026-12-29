@@ -45,6 +45,24 @@ const PUBLIC_ROUTES = {
   'POST /player/signup': []
 };
 
+// The same, for the player stats pages. ":name" and ":id" stand for one part of the
+// path. Read-only: the stats imports must stay out of this list.
+const STATS_ROUTES = {
+  '/stats/players': [],
+  '/stats/rating-distribution': [],
+  '/stats/most-improved': ['period'],
+  '/stats/player/:name/rating-history': [],
+  '/stats/player/:name/match-stats': ['days_back'],
+  '/stats/player/:name/top-rated-win': [],
+  '/stats/player/:name/matches': ['page', 'page_size', 'days_back', 'tournament_id'],
+  '/stats/player/:name/tournaments': [],
+  '/stats/player/:name/vs/:name': ['page', 'page_size'],
+  '/stats/player/:name/opponents': [],
+  '/stats/player/:name/performance-vs-rating-ranges': ['days_back'],
+  '/stats/player/:name/tournament-calendar': [],
+  '/stats/tournament/:id': []
+};
+
 const ADMIN_ROUTES = {
   'GET /rr/roster': ['include_id', 'event_id'],
   'GET /rr/registration-audit': ['event_type', 'limit'],
@@ -65,13 +83,36 @@ const respond = (statusCode, body) => ({
 // A request for player contact details on a route that also has a public form
 const asksForAdminData = (event) => event.queryStringParameters?.include_id !== undefined;
 
+const decode = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;  // Not encoded, such as a name with a % in it
+  }
+};
+
+// Finds a stats route, and encodes the names again so that they cannot change the address
+const findStatsRoute = (method, path) => {
+  if (method !== 'GET' || !path.startsWith('/stats/')) return null;
+  const parts = path.split('/').map(decode);
+  if (parts.some((part) => part === '.' || part === '..' || /[/\\]/.test(part))) return null;
+  const match = Object.entries(STATS_ROUTES).find(([route]) => {
+    const wanted = route.split('/');
+    return wanted.length === parts.length
+      && wanted.every((part, i) => (part.startsWith(':') ? parts[i] !== '' : part === parts[i]));
+  });
+  return match && { path: parts.map(encodeURIComponent).join('/'), parameters: match[1] };
+};
+
 exports.handler = async (event) => {
   const path = event.path.startsWith(FUNCTION_PATH) ? event.path.slice(FUNCTION_PATH.length) : event.path;
   const route = `${event.httpMethod} ${path}`;
   const isPublic = Object.hasOwn(PUBLIC_ROUTES, route);
   const isAdminRoute = Object.hasOwn(ADMIN_ROUTES, route);
 
-  if (!isPublic && !isAdminRoute) {
+  const statsRoute = findStatsRoute(event.httpMethod, path);
+
+  if (!isPublic && !isAdminRoute && !statsRoute) {
     return respond(404, { error: 'Not found', code: 'ROUTE_NOT_ALLOWED' });
   }
 
@@ -81,7 +122,7 @@ exports.handler = async (event) => {
   }
 
   const query = new URLSearchParams();
-  for (const name of (needsAdmin ? ADMIN_ROUTES : PUBLIC_ROUTES)[route]) {
+  for (const name of statsRoute?.parameters ?? (needsAdmin ? ADMIN_ROUTES : PUBLIC_ROUTES)[route]) {
     const value = event.queryStringParameters?.[name];
     if (value !== undefined) query.set(name, value);
   }
@@ -101,7 +142,7 @@ exports.handler = async (event) => {
   }
 
   try {
-    const response = await fetch(`${BTTC_API_URL}${path}${queryString}`, requestOptions);
+    const response = await fetch(`${BTTC_API_URL}${statsRoute?.path ?? path}${queryString}`, requestOptions);
     return {
       statusCode: response.status,
       headers: {

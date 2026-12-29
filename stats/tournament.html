@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Round Robin Results - Berkeley Table Tennis</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=PT+Sans+Narrow:400,700">
+    <link rel="stylesheet" href="/css/style.css?v=1">
+    <link rel="stylesheet" href="/stats/stats.css">
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <div class="container_12 clearfix">
+                <div id="logo" class="grid_6">
+                    <a href="/"><img src="/images/logo.gif" height="60" alt="BTTC Logo"></a>
+                </div>
+            </div>
+            <div>
+                <ul id="nav" class="container_12">
+                    <li><a href="/registration/">Register</a></li>
+                    <li><a href="/draw-brackets/">Brackets</a></li>
+                    <li><a href="/results.html">Results</a></li>
+                    <li><a href="/coaching.html">Coaching</a></li>
+                    <li><a href="/about.html">About</a></li>
+                </ul>
+            </div>
+        </div>
+        <div id="main" class="container_12 clearfix stats">
+        <a href="/results.html" class="back-link">← Back to Results</a>
+
+        <div id="loading" class="loading">Loading round robin results...</div>
+        <div id="error" class="error" style="display: none;"></div>
+        <div id="tournamentContent" style="display: none;"></div>
+        </div>
+    </div>
+
+    <div id="footer">
+        <ul>
+            <li><a href="/about.html">About</a></li>
+            <li><a href="/club_policy.html">Club Policy</a></li>
+            <li><a href="/rating_system.html">Rating System</a></li>
+        </ul>
+    </div>
+
+    <script src="/stats/stats.js"></script>
+    <script>
+        const tournamentId = nameFromAddress('/stats/tournament/');
+
+        async function loadTournamentDetails() {
+            try {
+                if (!/^\d+$/.test(tournamentId)) {
+                    throw new Error('Round robin not found');
+                }
+                const data = await getStats(`/tournament/${tournamentId}`);
+
+                displayTournament(data);
+                document.getElementById('loading').style.display = 'none';
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        function showError(message) {
+            document.getElementById('loading').style.display = 'none';
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+
+        function formatDate(dateStr) {
+            if (!dateStr) return 'Unknown';
+            try {
+                // Without a time it is read as UTC, which is the day before in California
+                const date = new Date(dateStr.slice(0, 10) + 'T00:00:00');
+                return date.toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric'
+                });
+            } catch (e) {
+                return dateStr;
+            }
+        }
+
+        function displayTournament(data) {
+            const container = document.getElementById('tournamentContent');
+            const tournament = data.tournament;
+            const groups = data.groups || [];
+
+            let html = '';
+
+            // Heading, headline numbers, then the way around the page
+            const totalPlayers = groups.reduce((sum, g) => sum + (g.players?.length || 0), 0);
+            // 0-0 means the match was not played
+            const totalMatches = groups.reduce((sum, g) => sum + (g.matches || []).filter(m => m.player1_score || m.player2_score).length, 0);
+            html += '<header>';
+            const weekday = new Date(tournament.date.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+            html += `<p class="eyebrow">${weekday} round robin</p>`;
+            html += `<h1>${formatDate(tournament.date)}</h1>`;
+            html += '<div class="scoreboard cols-3">';
+            html += `<div class="stat-card"><div class="value">${groups.length}</div><div class="label">Groups</div></div>`;
+            html += `<div class="stat-card"><div class="value">${totalPlayers}</div><div class="label">Players</div></div>`;
+            html += `<div class="stat-card"><div class="value">${totalMatches}</div><div class="label">Matches</div></div>`;
+            html += '</div>';
+            html += '<div class="night-tools">';
+            html += '<ul class="group-nav"><li class="label">Group</li>';
+            groups.forEach(group => {
+                html += `<li><a href="#group-${group.group_number}" aria-label="Group ${group.group_number}">${group.group_number}</a></li>`;
+            });
+            html += '</ul>';
+            if (tournament.source_url) {
+                html += `<a class="btn" href="${escapeHtml(tournament.source_url)}" target="_blank" rel="noopener">View original result</a>`;
+            }
+            html += '</div>';
+            html += '</header>';
+
+            // Groups
+            html += '<div class="groups-container">';
+            groups.forEach(group => {
+                html += `<div class="group-card" id="group-${group.group_number}">`;
+                html += `<h2 class="group-header"><b>Group ${group.group_number}</b><small>${(group.players || []).length} players</small></h2>`;
+                html += '<div class="group-content">';
+
+                if (group.players && group.players.length > 0) {
+                    // Build player lookup and match matrix
+                    const players = group.players;
+                    const matches = group.matches || [];
+
+                    // Create player index map
+                    const playerIndexMap = {};
+                    players.forEach((p, idx) => {
+                        playerIndexMap[p.player_id] = idx;
+                    });
+
+                    // Build games won/lost matrix and rating change matrix
+                    const gamesMatrix = [];
+                    const ratingChangeMatrix = [];
+
+                    players.forEach((player, i) => {
+                        gamesMatrix[i] = [];
+                        ratingChangeMatrix[i] = [];
+                        players.forEach((opponent, j) => {
+                            gamesMatrix[i][j] = null;
+                            ratingChangeMatrix[i][j] = null;
+                        });
+                    });
+
+                    // Fill matrix from matches
+                    matches.forEach(match => {
+                        const p1Idx = playerIndexMap[match.player1_id];
+                        const p2Idx = playerIndexMap[match.player2_id];
+
+                        if (p1Idx !== undefined && p2Idx !== undefined) {
+                            const p1Score = match.player1_score || 0;
+                            const p2Score = match.player2_score || 0;
+                            // 0-0 means not played, so the cell keeps its dash
+                            if (!p1Score && !p2Score) return;
+
+                            // Store game scores (p1 vs p2)
+                            gamesMatrix[p1Idx][p2Idx] = { p1: p1Score, p2: p2Score };
+                            gamesMatrix[p2Idx][p1Idx] = { p1: p2Score, p2: p1Score };
+
+                            // Calculate rating change (simplified - would need actual calculation)
+                            // For now, we'll leave this as null or calculate if we have the data
+                        }
+                    });
+
+                    // Build table
+                    html += '<div class="table-container">';
+                    html += '<table class="tournament-table">';
+                    html += '<thead>';
+                    html += '<tr>';
+                    html += '<th class="number-col">#</th>';
+                    html += '<th class="name-col">Name</th>';
+                    html += '<th class="rating-col">Before</th>';
+                    html += '<th class="rating-col">After</th>';
+
+                    // Opponent columns
+                    players.forEach((_, idx) => {
+                        html += `<th class="opponent-col">v ${idx + 1}</th>`;
+                    });
+
+                    html += '<th class="stats-col">Matches<br>won</th>';
+                    html += '<th class="stats-col">Games<br>won</th>';
+
+                    html += '</tr>';
+                    html += '</thead>';
+                    html += '<tbody>';
+
+                    players.forEach((player, i) => {
+                        html += '<tr>';
+
+                        // Player Number
+                        html += `<td class="number-cell">${player.player_number || (i + 1)}</td>`;
+
+                        // Name (as link)
+                        const playerName = escapeHtml(player.player_name || 'Unknown');
+                        html += `<td class="name-cell"><a href="/stats/player/${encodeURIComponent(player.player_name)}" class="player-link">${playerName}</a></td>`;
+
+                        // Rating Pre
+                        html += `<td class="rating-cell">${player.rating_pre !== null && player.rating_pre !== undefined ? player.rating_pre : '—'}</td>`;
+
+                        // Rating Post
+                        const hasBoth = player.rating_pre !== null && player.rating_pre !== undefined && player.rating_post !== null && player.rating_post !== undefined;
+                        const change = hasBoth ? player.rating_post - player.rating_pre : null;
+                        const changeHtml = change === null ? ''
+                            : change > 0 ? `<span class="change up">+${change}</span>`
+                            : change < 0 ? `<span class="change down">−${Math.abs(change)}</span>`
+                            : '<span class="change flat">0</span>';
+                        html += `<td class="rating-cell">${player.rating_post !== null && player.rating_post !== undefined ? player.rating_post : '—'}${changeHtml}</td>`;
+
+                        // Games Won/Lost against each opponent
+                        players.forEach((opponent, j) => {
+                            if (i === j) {
+                                html += '<td class="self"></td>';
+                            } else {
+                                const gameData = gamesMatrix[i][j];
+                                if (gameData) {
+                                    const scoreClass = gameData.p1 > gameData.p2 ? 'win' : gameData.p1 < gameData.p2 ? 'loss' : '';
+                                    html += `<td class="game-score ${scoreClass}">${gameData.p1}–${gameData.p2}</td>`;
+                                } else {
+                                    html += '<td class="unplayed">—</td>';
+                                }
+                            }
+                        });
+
+                        // Matches Won
+                        html += `<td class="total">${player.matches_won || 0}</td>`;
+
+                        // Games Won
+                        html += `<td class="total">${player.games_won || 0}</td>`;
+
+                        html += '</tr>';
+                    });
+
+                    html += '</tbody>';
+                    html += '</table>';
+                    html += '</div>';
+                }
+
+                html += '</div>';
+                html += '</div>';
+            });
+            html += '</div>';
+
+            container.innerHTML = html;
+            container.style.display = 'block';
+        }
+
+        // Load tournament details on page load
+        loadTournamentDetails();
+    </script>
+</body>
+</html>
+
