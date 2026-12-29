@@ -486,6 +486,15 @@ a.button:focus { background-color: #0b5ed7; outline: none; }
 .results a.button:hover,
 .results a.button:focus { background-color: #0b5ed7; }
 
+/* Switches between the results by date and the player stats */
+.page-tabs { display: flex; gap: 4px; margin: 14px 0 18px; border-bottom: 3px solid #8b4522; }
+#main .page-tabs a { margin: 0; padding: 12px 24px; border-radius: 6px 6px 0 0; background-color: #f1ebe7; color: #6b2a14; font-size: 17px; line-height: 20px; text-align: center; text-decoration: none; }
+#main .page-tabs a:hover { background-color: #e3d5cc; }
+#main .page-tabs a[aria-current] { background-color: #8b4522; color: white; font-weight: bold; }
+@media (max-width: 600px) {
+	#main .page-tabs a { flex: 1; padding: 12px 4px; }
+}
+
 .video { margin-bottom: 10px; }
 .useful_links { margin-bottom: 10px; }
 
