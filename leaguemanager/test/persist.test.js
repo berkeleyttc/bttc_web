@@ -19,18 +19,20 @@ import assert from 'node:assert/strict';
 
 import {
   KEYS, DRAFT_VERSION, draftKey, drawKey,
-  readDraft, writeDraft,
+  readDraft, writeDraft, hasStoredScores,
   readDraw, writeDraw, clearDraw, drawDraftIsLive, drawDraftHasWork, draftsToRestore,
   sessionId, readAuth, writeAuth, clearAuth, operatorFromToken,
 } from '../persist.js';
 
-/** A `sessionStorage` stand-in. Same three methods, no browser. */
+/** A `sessionStorage` stand-in. The same methods, no browser. */
 function fakeStorage(seed = {}) {
   const map = new Map(Object.entries(seed));
   return {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => { map.set(k, String(v)); },
     removeItem: (k) => { map.delete(k); },
+    key: (i) => [...map.keys()][i] ?? null,
+    get length() { return map.size; },
     keys: () => [...map.keys()],
     raw: map,
   };
@@ -42,6 +44,8 @@ function hostileStorage() {
     getItem: () => { throw new Error('SecurityError'); },
     setItem: () => { throw new Error('QuotaExceededError'); },
     removeItem: () => { throw new Error('SecurityError'); },
+    key: () => { throw new Error('SecurityError'); },
+    get length() { throw new Error('SecurityError'); },
   };
 }
 
@@ -165,6 +169,47 @@ describe('the score draft — ticket 19 Q9', () => {
   it('uses a different key from the draw draft', () => {
     // One key holding two shapes is the bttc_roster_cache failure ticket 04 measured.
     assert.notEqual(draftKey(EVENT), drawKey(EVENT));
+  });
+});
+
+describe('unsent scores in storage, before the event is known', () => {
+  const groups = { 3: { '1_2': { a: '3', b: '' } } };
+
+  it('finds a draft of any event, among the other keys', () => {
+    for (const eventId of [EVENT, 7]) {
+      const s = fakeStorage();
+      writeAuth(s, 'tok', 1);
+      writeDraw(s, EVENT, { groups: [[1, 2]] });
+      writeDraft(s, eventId, groups);
+      sessionId(s, () => 'id');
+      assert.equal(hasStoredScores(s), true);
+    }
+  });
+
+  it('is false with nothing stored, or only a draw or a sign-in', () => {
+    const draw = fakeStorage();
+    writeDraw(draw, EVENT, { groups: [[1, 2]], moves: [{ userId: 1, to: 2 }] });
+    const signIn = fakeStorage();
+    writeAuth(signIn, 'tok', 1);
+    sessionId(signIn, () => 'id');
+    for (const s of [fakeStorage(), draw, signIn]) assert.equal(hasStoredScores(s), false);
+  });
+
+  it('is false for a draft that would restore nothing', () => {
+    for (const stored of [
+      JSON.stringify({ v: DRAFT_VERSION, groups: {} }),
+      JSON.stringify({ v: DRAFT_VERSION, groups: null }),
+      JSON.stringify({ v: DRAFT_VERSION }),
+      JSON.stringify({ v: 99, groups }),
+      '{"v":1,"groups":',
+      'null',
+    ]) {
+      assert.equal(hasStoredScores(fakeStorage({ [draftKey(EVENT)]: stored })), false, stored);
+    }
+  });
+
+  it('is false when storage refuses', () => {
+    assert.equal(hasStoredScores(hostileStorage()), false);
   });
 });
 

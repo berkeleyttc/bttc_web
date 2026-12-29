@@ -32,7 +32,7 @@ import {
 import { api, tabSessionId } from './client.js';
 import {
   readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, drawDraftHasWork, clearDraw, draftsToRestore,
-  operatorFromToken,
+  operatorFromToken, hasStoredScores,
 } from './persist.js';
 import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
@@ -407,10 +407,25 @@ const Shell = {
         || unsentGroups(drafts.scores, drafts.savedScores).length > 0;
     }
 
-    /** For the lease banner: a draft the Draw List wrote just by being opened is not work. */
+    /** What the operator would miss: a draft the Draw List wrote just by being opened is not work. */
     function hasUnsavedWork() {
       return drawDraftHasWork(drafts.draw, session.drawCommitted, session.settings)
         || unsentGroups(drafts.scores, drafts.savedScores).length > 0;
+    }
+
+    /**
+     * Would leaving lose anything? Until an evening is loaded, unsent scores are only in this
+     * tab's storage. After that storage is not asked: it may hold a draft of an earlier event.
+     */
+    function leavingLosesWork() {
+      return session.loaded ? hasUnsavedWork() : hasStoredScores(window.sessionStorage);
+    }
+
+    /** The browser's own "Leave site?" question. It chooses the words. */
+    function onBeforeUnload(e) {
+      if (!leavingLosesWork()) return;
+      e.preventDefault();
+      e.returnValue = true;            // what older browsers go by
     }
 
     function deadlinePassed(grantAfter) {
@@ -593,6 +608,7 @@ const Shell = {
     onMounted(() => {
       readHash();
       window.addEventListener('hashchange', readHash);
+      window.addEventListener('beforeunload', onBeforeUnload);
       window.addEventListener('pagehide', onPageHide);
       window.addEventListener('pageshow', onPageShow);
       document.addEventListener('visibilitychange', onVisibility);
@@ -605,6 +621,7 @@ const Shell = {
       if (pollTimer) window.clearTimeout(pollTimer);
       if (tickTimer) window.clearInterval(tickTimer);
       window.removeEventListener('hashchange', readHash);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisibility);

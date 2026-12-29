@@ -111,6 +111,22 @@ export function writeDraft(storage, eventId, groups, { seats, saved } = {}) {
   return writeJson(storage, draftKey(eventId), { v: DRAFT_VERSION, groups, seats, saved });
 }
 
+/**
+ * Does this tab hold unsent scores of any event? For the time before the evening has loaded,
+ * when the event is not known. Only unsent groups are ever stored, so any group counts.
+ */
+export function hasStoredScores(storage) {
+  const prefix = draftKey('');
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key.startsWith(prefix)
+        && Object.keys(readDraft(storage, key.slice(prefix.length)).scores).length) return true;
+    }
+  } catch (e) { /* a storage that cannot be read holds nothing to lose */ }
+  return false;
+}
+
 // ----------------------------------------------------------------- the draw draft
 
 /**
