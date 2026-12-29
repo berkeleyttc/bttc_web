@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME,
   linksFor, tagClass, outcomeOf, isTakenDown, clearsBracketsStale, bracketsNotice,
-  skippedNote, publishTime,
+  skippedNote, publishTime, appliedText,
 } from '../publish.js';
 
 describe('outcomeOf -- NO_CHANGES at 200 is a success, not a failure', () => {
@@ -305,5 +305,21 @@ describe('players the brackets index has no letter for', () => {
     assert.equal(skippedNote({ skipped_from_index: [] }), null);
     assert.equal(skippedNote({}), null);
     assert.equal(skippedNote(null), null);
+  });
+});
+
+describe('appliedText -- a rating set by hand is kept, and named', () => {
+  const applied = [{}, {}];
+
+  it('names the players whose rating was kept', () => {
+    assert.equal(
+      appliedText({ applied, ratings_kept: [
+        { user_id: 7, first_name: 'Ada', last_name: 'Alpha', rating: 1600 },
+        { user_id: 8, first_name: 'Bo', last_name: 'Beta', rating: 1420 }] }),
+      'Ratings applied for 2 players. Kept, because the rating was set by hand since: '
+        + 'Ada Alpha (1600), Bo Beta (1420).');
+    for (const body of [{ applied, ratings_kept: [] }, { applied }]) {
+      assert.equal(appliedText(body), 'Ratings applied for 2 players.');
+    }
   });
 });

@@ -77,6 +77,7 @@ import { session, drafts, applySession, isReadOnly, drawCommitted, eventId } fro
 import { unsentProblem } from '../score-entry.js';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf, publishTime,
+  appliedText,
 } from '../publish.js';
 
 /** `brackets` is absent by design -- see the header. */
@@ -114,7 +115,7 @@ export const FinalizeTab = {
         }
         resultsBanner.value = {
           ok: true,
-          text: 'Ratings applied for ' + (body.applied || []).length + ' players.',
+          text: appliedText(body),
         };
         // A pure recompute, so corrections are the ordinary flow replayed and
         // idempotency falls out free (ticket 12). Re-read so the standings the Results

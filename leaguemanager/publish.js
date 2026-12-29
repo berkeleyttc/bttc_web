@@ -82,6 +82,18 @@ export function linksFor(scope, record) {
   return out;
 }
 
+/**
+ * What `Generate results` did, from its answer. A rating set by hand since the first run is
+ * kept (`ratings_kept`), and the operator is told whose. An older API does not send the list.
+ */
+export function appliedText(body) {
+  const text = 'Ratings applied for ' + (body.applied || []).length + ' players.';
+  const kept = (body.ratings_kept || [])
+    .map((p) => p.first_name + ' ' + p.last_name + ' (' + p.rating + ')');
+  return kept.length
+    ? text + ' Kept, because the rating was set by hand since: ' + kept.join(', ') + '.' : text;
+}
+
 export function tagClass(tag) {
   return {
     Sending: 'tag tag-outline',
