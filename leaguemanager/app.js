@@ -148,7 +148,14 @@ const Shell = {
       }
     }
 
+    let leaving = false;               // Sign out has asked, so the browser need not
+
     function signOut() {
+      // Before anything is given up. The browser's own question would come at the reload,
+      // and staying then would leave a page with no lease and no sign-in.
+      if (leavingLosesWork() && !window.confirm(
+        'You have unsaved work. Sign out anyway? It is kept only in this tab.')) return;
+      leaving = true;
       // Release the lease first, while the token is still valid to send.
       releaseLease();
       clearAuth(window.sessionStorage);
@@ -423,7 +430,7 @@ const Shell = {
 
     /** The browser's own "Leave site?" question. It chooses the words. */
     function onBeforeUnload(e) {
-      if (!leavingLosesWork()) return;
+      if (leaving || !leavingLosesWork()) return;
       e.preventDefault();
       e.returnValue = true;            // what older browsers go by
     }
