@@ -16,7 +16,18 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # 22, not 20, and that is load-bearing. `leaguemanager/` is native ES modules
+          # with NO package.json anywhere in the repo, so its `.js` test files are parsed
+          # as ESM only by Node's automatic syntax detection, which is on by default from
+          # v22.7. On 20 every one of them dies with "Cannot use import statement outside
+          # a module". The alternative -- a leaguemanager/package.json with
+          # "type": "module" -- would break the two CommonJS proxy tests that deliberately
+          # live in that directory.
+          node-version: '22'
 
       - name: Run tests
-        run: node --test tests/*.test.js
+        # Both suites: tests/ is CommonJS, leaguemanager/test/ is ESM. The globs are
+        # UNQUOTED on purpose -- the shell expands them, so this does not rely on
+        # `node --test`'s own glob support. Do not use the bare-directory form
+        # `node --test leaguemanager/test/`: it fails on Node 24.
+        run: node --test tests/*.test.js leaguemanager/test/*.test.js

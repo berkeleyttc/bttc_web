@@ -89,13 +89,18 @@ Frontend → `/.netlify/functions/api` → Netlify function adds auth headers �
 `netlify/functions/api.js` holds an allowlist of routes. Public routes are open; admin routes need the signed session from `admin-login.js` (a cookie, plus a key that the open admin page keeps in memory, so reloading or leaving it signs the admin out); League Manager routes pass on its operator token (`X-User-Auth`), which the API checks; everything else is refused. The API does not check that token on `PUT /player/{id}` and `POST /events/update`, so the proxy has the API check it first (`OPERATOR_CHECKED_HERE`). When a page needs a new API route or query parameter, add it to the list there. Admin sign-in needs `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` (32+ characters) and has no defaults.
 
 ### Tests
-`node --test tests/*.test.js leaguemanager/test/*.test.js` (Node 20, no packages to install).
+`node --test tests/*.test.js leaguemanager/test/*.test.js` (no packages to install).
 
-GitHub runs tests on every pull request (`.github/workflows/tests.yml`, added on `main` after ticket
-27 Q3 recorded that this repo would get no workflow). **It runs `tests/*.test.js` only**, so the 325
-tests under `leaguemanager/test/` do not run in CI — run the full command above by hand. Do not use
-the bare-directory form `node --test leaguemanager/test/`: it fails on Node 24
-(`leaguemanager/test/README.md:14-15`).
+**Node 22 or newer**, not 20. There is no `package.json` anywhere in this repo, so `leaguemanager/`'s
+ES-module test files are parsed as modules only by Node's automatic syntax detection, which is on by
+default from **v22.7**. On Node 20 every one of them fails with *"Cannot use import statement outside
+a module"*; `tests/` is CommonJS and runs on either. Do not use the bare-directory form
+`node --test leaguemanager/test/`: it fails on Node 24 (`leaguemanager/test/README.md:14-15`).
+
+GitHub runs both suites on every pull request (`.github/workflows/tests.yml`). That workflow arrived
+on `main` after ticket 27 Q3 had recorded that this repo would get no workflow at all, so the Q is
+overtaken; it was extended from `tests/*.test.js` to both globs, and pinned to Node 22, when the port
+branch merged `main`.
 
 ### Releasing
 - Before the first release with the signed admin session, set the three `ADMIN_` values in Netlify. Until then nobody can sign in to the admin page.
