@@ -83,11 +83,25 @@ describe('the tab templates carry no backtick', () => {
   // because a future backtick that happens to land in a balanced pair would parse fine
   // and silently swallow the markup between them.
   for (const file of shippedModules()) {
+    // `app.js` and the seven tabs are the component modules; everything else in
+    // `leaguemanager/` is a pure module with no template at all.
+    const isComponent = basename(file) === 'app.js' || file.includes(join('tabs', ''));
+
     it(basename(file) + ': no backtick inside its template literal', async () => {
       const { readFileSync } = await import('node:fs');
       const src = readFileSync(file, 'utf8');
       const start = src.indexOf('template: `');
-      if (start < 0) return;                       // not a component module
+      // THE SKIP USED TO BE SILENT. A component spelling `template:` any other way --
+      // a line break, a space before the backtick, `template : ` -- dropped out of this
+      // check with nothing said, which is the one way the rule stops being enforced
+      // without anybody noticing. In the spirit of 'so the check is not vacuous' above.
+      if (isComponent) {
+        assert.ok(start >= 0,
+          basename(file) + ": no `template: \`` found — if the spelling changed, this "
+          + 'check silently stopped covering the file');
+      } else if (start < 0) {
+        return;                                    // a pure module, no template expected
+      }
       const end = src.lastIndexOf('`,\n};');
       assert.ok(end > start, basename(file) + ': could not find the template’s end');
       const body = src.slice(start + 'template: `'.length, end);
