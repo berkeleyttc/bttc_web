@@ -110,6 +110,21 @@ describe('partition -- seeding, the slice, and promotion', () => {
     userId: Number(id), lastName: last, firstName: first, rating: null,
   }));
 
+  /**
+   * The synthetic-rating roster the three conformance tests below all run against.
+   * Hoisted so the paths cannot drift: a change to the rating sequence or the
+   * `toBePromoted` flags has to move all three at once. See the long note below for
+   * why strictly descending ratings are sound and what they cannot exercise.
+   */
+  const syntheticPlayers = () => partition.seed_order.map((id, i) => {
+    const [last, first] = partition.labels[String(id)];
+    return {
+      userId: id, lastName: last, firstName: first,
+      rating: 2400 - i,                          // strictly descending; see above
+      toBePromoted: partition.promoted.includes(id),
+    };
+  });
+
   it('slices the seed order into the solution sizes exactly as the oracle does', () => {
     // The oracle's seed_order already encodes rating-desc then name_key, so slicing it
     // is the assertion; drawRoster is checked separately below on synthetic ratings.
@@ -136,18 +151,16 @@ describe('partition -- seeding, the slice, and promotion', () => {
    * either -- both flagged players were promoted, which is why `promoted` has exactly
    * two entries and four seats moved -- so it has **no oracle**, and it is covered by
    * the synthetic cases below instead.
+   *
+   * **Session 7 converted the two tests below it the same way.** They had been left on
+   * the old fixture-against-fixture pattern this note describes: both read only
+   * `pre_promotion` and `actual` and called no `draw.js` symbol, so both stayed green
+   * with `draw.js` deleted. They now run `promoteAllGroups` too, and the second one
+   * checks DIRECTION -- it used to assert only that four seats had moved, in any
+   * direction at all.
    */
   it('reproduces the oracle’s promotion exactly, not just its shape', () => {
-    const players = partition.seed_order.map((id, i) => {
-      const [last, first] = partition.labels[String(id)];
-      return {
-        userId: id, lastName: last, firstName: first,
-        rating: 2400 - i,                        // strictly descending; see above
-        toBePromoted: partition.promoted.includes(id),
-      };
-    });
-
-    const result = promoteAllGroups(partition.pre_promotion, players,
+    const result = promoteAllGroups(partition.pre_promotion, syntheticPlayers(),
       partition.promotion_gap);
 
     assert.deepEqual(result.groups, partition.actual,
@@ -156,19 +169,43 @@ describe('partition -- seeding, the slice, and promotion', () => {
   });
 
   it('never changes a group size — promotion is strictly one-in-one-out', () => {
-    const pre = partition.pre_promotion;
-    const actual = partition.actual;
-    assert.equal(pre.flat().length, actual.flat().length);
-    assert.deepEqual(pre.map((g) => g.length), actual.map((g) => g.length));
+    const result = promoteAllGroups(partition.pre_promotion, syntheticPlayers(),
+      partition.promotion_gap);
+    assert.deepEqual(result.groups.map((g) => g.length),
+      partition.pre_promotion.map((g) => g.length),
+      'promotion swaps seats between groups; it never resizes one');
+    assert.deepEqual(result.groups.flat().slice().sort((a, b) => a - b),
+      partition.pre_promotion.flat().slice().sort((a, b) => a - b),
+      'and it neither loses a player nor invents one');
   });
 
   it('moves four seats in the reference session: two up and two down', () => {
-    const moved = [];
-    partition.actual.forEach((g, gi) => {
-      const before = new Set(partition.pre_promotion[gi]);
-      for (const id of g) if (!before.has(id)) moved.push([id, gi]);
-    });
-    assert.equal(moved.length, 4);
+    const result = promoteAllGroups(partition.pre_promotion, syntheticPlayers(),
+      partition.promotion_gap);
+
+    // Classify by the SIGN of the group-index change, not by "moved exactly one group".
+    // A player demoted into a group can be ejected again on the next pass
+    // (`draw.js:657-669`), and the fixture was never checked for that case.
+    const indexOf = (groups) => {
+      const at = new Map();
+      groups.forEach((g, gi) => g.forEach((id) => at.set(id, gi)));
+      return at;
+    };
+    const before = indexOf(partition.pre_promotion);
+    const after = indexOf(result.groups);
+
+    const up = [];
+    const down = [];
+    for (const [id, gi] of after) {
+      if (gi < before.get(id)) up.push(id);
+      else if (gi > before.get(id)) down.push(id);
+    }
+
+    assert.deepEqual(up.slice().sort((a, b) => a - b),
+      partition.promoted.slice().sort((a, b) => a - b),
+      'the seats that moved UP are exactly the two the oracle promoted');
+    assert.equal(down.length, 2, 'and two seats moved down to make room');
+    assert.equal(up.length + down.length, 4);
   });
 
   it('orders the seed list by rating then the one collation rule', () => {
