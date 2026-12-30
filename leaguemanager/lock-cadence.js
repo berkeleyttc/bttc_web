@@ -82,6 +82,60 @@ export const LOCK_POLL_IDLE_MS = 30000;
 export const IDLE_PAUSE_MS = 15 * 60 * 1000;
 
 /**
+ * How long past `grant_after` a tab keeps polling for its OWN pending takeover.
+ *
+ * **This cap is load-bearing, not a tidy-up.** `awaitingOwnGrant` is the one state that
+ * outranks the hidden and idle pauses on evidence from the *server* rather than from an
+ * in-flight request of our own, so without a bound a run of failing GETs -- which never
+ * clear `takeoverRequestedBy` -- would pin a hidden tab at the five-second cadence
+ * forever. That is exactly the unbounded spend this module exists to remove.
+ *
+ * Sixty seconds is twelve polls at `LOCK_POLL_FAST_MS`, which is ample for the re-POST
+ * to land, and it sits well inside the window in which the request is still alive at
+ * all: the API drops a stamped request after `STALE_REQUEST_SECONDS` (300) and stamps
+ * `grant_after` at request time plus `GRACE_SECONDS` (45), so the request dies ~255s
+ * after `grant_after` regardless. Past this cap the operator clicks again, which is the
+ * honest outcome -- a request that old is about to be refused anyway.
+ */
+export const AWAIT_GRANT_CAP_MS = 60000;
+
+/** An ISO stamp as epoch ms, or `null` if it is missing or unparseable. */
+function atMs(iso) {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? at : null;
+}
+
+/**
+ * Is this tab waiting on a takeover **it** asked for, that has not been granted yet?
+ *
+ * `takingOver` covers only the POST's own round trip: `app.js`'s `takeover()` clears the
+ * flag in its `finally`, BEFORE `schedulePoll()`, so a challenger who switches tabs
+ * while the grace window runs falls straight through to the hidden pause and stops
+ * polling. The comment at `nextPollDelay` below has always promised the takeover
+ * "must complete even if the operator switches tabs to wait it out"; this is what makes
+ * that true of the WAIT and not just of the request.
+ *
+ * Without it the challenger gets nothing until they look back (`onVisibility` ->
+ * `wakePoll` -> `pollLock` re-POSTs and the grant lands at once), and if they look back
+ * later than the API's `STALE_REQUEST_SECONDS` the request is gone and they need a
+ * second click plus a fresh grace window. Meanwhile an incumbent with a draft reads
+ * "taking over ... now" with nothing happening.
+ *
+ * **Best-effort on a phone.** Mobile browsers freeze background tabs outright, so no
+ * timer of ours runs there whatever this returns. Say so rather than promise more than
+ * the platform allows.
+ */
+export function awaitingOwnGrant(lock, me, nowMs) {
+  if (!lock || !me) return false;
+  if (!sameTab(lock.takeoverRequestedBy, me)) return false;
+  if (sameTab(lock.holder, me)) return false;          // already granted; nothing to wait for
+  const at = atMs(lock.grantAfter);
+  if (at === null) return false;
+  return nowMs < at + AWAIT_GRANT_CAP_MS;
+}
+
+/**
  * Is something happening that the next poll needs to see quickly?
  *
  * Every case here is **transient** -- it resolves within a tick or two -- which is what
@@ -122,6 +176,10 @@ export function isContended(lock, takingOver = false) {
  *    operator switches tabs to wait it out. Without this exemption a challenger who
  *    looks away never self-completes, and we are back to the second click on
  *    *Complete takeover* that `pollLock` exists to have removed.
+ *
+ *    `app.js` passes `takingOver.value || awaitingOwnGrant(...)` here, because the flag
+ *    alone covers only the POST's round trip and not the wait that follows it. See
+ *    `awaitingOwnGrant` above, and `AWAIT_GRANT_CAP_MS` for why the wait is bounded.
  * 3. Then the two pauses, then the cadence.
  */
 export function nextPollDelay({

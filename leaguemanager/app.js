@@ -38,7 +38,7 @@ import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner, rosterChangedNotice,
 } from './store.js';
-import { nextPollDelay, settleLease, takeoverReply } from './lock-cadence.js';
+import { nextPollDelay, settleLease, takeoverReply, awaitingOwnGrant } from './lock-cadence.js';
 import { unsentGroups, unsentDraft, seatsOf } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
@@ -351,7 +351,10 @@ const Shell = {
       if (!booted.value) return;
       const delay = nextPollDelay({
         lock,
-        takingOver: takingOver.value,
+        // `takingOver` is cleared in `takeover()`'s finally, which runs BEFORE this --
+        // so the flag alone exempts the POST and never the wait that follows it.
+        // `awaitingOwnGrant` covers the wait, bounded by `AWAIT_GRANT_CAP_MS`.
+        takingOver: takingOver.value || awaitingOwnGrant(lock, thisTab(), Date.now()),
         reauth: ui.reauth,
         hidden: !!document.hidden,
         msSinceInteraction: Date.now() - lastInteractionAt,

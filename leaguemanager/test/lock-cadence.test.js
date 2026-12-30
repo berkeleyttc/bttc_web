@@ -22,8 +22,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  nextPollDelay, isContended,
-  LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS,
+  nextPollDelay, isContended, awaitingOwnGrant,
+  LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS, AWAIT_GRANT_CAP_MS,
   sameTab, becameHolder, settleLease, takeoverReply, requesterLabel,
 } from '../lock-cadence.js';
 
@@ -95,6 +95,12 @@ describe('an in-flight takeover outranks both pauses', () => {
   // Bounded by GRACE_SECONDS and started by a human, so it must complete even if the
   // operator switches tabs to wait it out. Without this, a challenger who looks away
   // never self-completes and we are back to a second click on *Complete takeover*.
+  //
+  // **These two cases pin the PARAMETER, not the app's own state.** `app.js`'s
+  // `takeover()` clears `takingOver` in its `finally`, which runs before `schedulePoll`,
+  // so a bare `takingOver: true` is a state the app never holds at the moment it asks
+  // for a delay. `app.js` passes `takingOver.value || awaitingOwnGrant(...)`, and the
+  // block below covers the half that actually reaches here while the operator waits.
   it('keeps polling while hidden', () => {
     assert.equal(
       nextPollDelay({ lock: holding(), takingOver: true, hidden: true }), LOCK_POLL_FAST_MS);
@@ -104,6 +110,82 @@ describe('an in-flight takeover outranks both pauses', () => {
     assert.equal(
       nextPollDelay({ lock: holding(), takingOver: true, msSinceInteraction: IDLE_PAUSE_MS * 4 }),
       LOCK_POLL_FAST_MS);
+  });
+});
+
+describe('awaitingOwnGrant -- the WAIT, not just the POST', () => {
+  const me = { user_id: 7, session_id: 'tab-a' };
+  const rival = { user_id: 9, session_id: 'tab-b' };
+  const NOW = Date.parse('2027-01-01T19:30:00Z');
+  const iso = (ms) => new Date(ms).toISOString();
+
+  /** A lease the RIVAL holds, with this tab's takeover stamped and running. */
+  const waiting = (over = {}) => ({
+    holder: rival,
+    takeoverRequestedBy: me,
+    grantAfter: iso(NOW + 30000),
+    yielded: false,
+    lost: true,
+    heldOnce: true,
+    ...over,
+  });
+
+  it('is true while this tab waits out its own grace window', () => {
+    assert.equal(awaitingOwnGrant(waiting(), me, NOW), true);
+  });
+
+  it('stays true just past grant_after, so the re-POST gets a chance to land', () => {
+    assert.equal(awaitingOwnGrant(waiting(), me, NOW + 35000), true);
+  });
+
+  it('is false for a request somebody ELSE made', () => {
+    assert.equal(awaitingOwnGrant(waiting({ takeoverRequestedBy: rival }), me, NOW), false);
+  });
+
+  it('is false once the grant has landed and this tab holds it', () => {
+    assert.equal(awaitingOwnGrant(waiting({ holder: me }), me, NOW), false);
+  });
+
+  it('is false with no request stamped at all', () => {
+    assert.equal(awaitingOwnGrant(holding(), me, NOW), false);
+  });
+
+  it('is false with no grant_after, and on an unparseable one', () => {
+    assert.equal(awaitingOwnGrant(waiting({ grantAfter: null }), me, NOW), false);
+    assert.equal(awaitingOwnGrant(waiting({ grantAfter: 'soon' }), me, NOW), false);
+  });
+
+  it('is false on a missing lock or a missing me', () => {
+    assert.equal(awaitingOwnGrant(null, me, NOW), false);
+    assert.equal(awaitingOwnGrant(waiting(), null, NOW), false);
+  });
+
+  /**
+   * THE CAP IS THE POINT. A run of failing GETs never clears `takeoverRequestedBy`, so
+   * without a bound this would pin a hidden tab at five seconds forever -- the exact
+   * unbounded spend `lock-cadence.js` exists to remove.
+   */
+  it('gives up once the cap has elapsed, rather than polling forever', () => {
+    const at = NOW + 30000;
+    assert.equal(awaitingOwnGrant(waiting(), me, at + AWAIT_GRANT_CAP_MS - 1), true);
+    assert.equal(awaitingOwnGrant(waiting(), me, at + AWAIT_GRANT_CAP_MS), false);
+    assert.equal(awaitingOwnGrant(waiting(), me, at + AWAIT_GRANT_CAP_MS * 10), false);
+  });
+
+  it('is what keeps a hidden challenger polling, where the bare flag does not', () => {
+    const lock = waiting();
+    // What `app.js` used to pass once `takeover()`'s finally had run: nothing.
+    assert.equal(nextPollDelay({ lock, takingOver: false, hidden: true }), null);
+    // What it passes now.
+    assert.equal(
+      nextPollDelay({ lock, takingOver: awaitingOwnGrant(lock, me, NOW), hidden: true }),
+      LOCK_POLL_FAST_MS);
+  });
+
+  it('still yields to reauth, which outranks everything', () => {
+    const lock = waiting();
+    assert.equal(
+      nextPollDelay({ lock, takingOver: awaitingOwnGrant(lock, me, NOW), reauth: true }), null);
   });
 });
 
