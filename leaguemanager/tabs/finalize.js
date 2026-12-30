@@ -275,7 +275,11 @@ export const FinalizeTab = {
                 @click="generateResults">
           {{ busy === 'results-apply' ? 'Applying…' : 'Generate results' }}
         </button>
-        <span class="lm-reason" v-if="!canApply">{{ applyReason }}</span>
+        <!-- On 'applyReason', not on '!canApply': while a run is in flight 'canApply' is
+             false and 'applyReason' is empty, which left an empty flex item in
+             '.lm-actions' nudging "applied" over by the 10px gap. 'applyReason' is
+             non-empty whenever there is a reason worth printing, so nothing is lost. -->
+        <span class="lm-reason" v-if="applyReason">{{ applyReason }}</span>
         <span class="lm-saved" v-if="session.resultsApplied && !session.resultsStale">
           applied
         </span>
