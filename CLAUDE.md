@@ -39,10 +39,19 @@ that file's own convention for PR reviews; the preview then reaches `bttc-api-de
 `BTTC_API_DEV_URL` / `BTTC_DEV_API_KEY` on the site, which `[context.deploy-preview]` already
 inherits. `bttc-api-dev` publishes **to this branch** (`BTTC_GH_BRANCH`), so a rehearsal publish
 rebuilds the preview and never the club site — and leaves commits authored by *BTTC Publisher* on
-the branch. **Before the branch merges, drop every one of those and the flip commit by rebase**
-(`tools/dev-environment.sh --cutover-clean` in the planner does it and checks
-`git log origin/main..HEAD --author='bttc-publisher\[bot\]'` is empty). They are rehearsal artifacts
-carrying real names; they must not reach `main`'s history.
+the branch, which GitHub writes as `bttc-publisher[bot]`. List them with
+`git log origin/main..HEAD --author='bttc-publisher\[bot\]'` — the plain-English name matches
+nothing.
+
+**Re-decided 2026-12-28 (runbook step 28·0): they are NOT rebased out.** `main` has been merged into
+this branch, and a rebase would drop those merges and bring their conflicts back. Instead
+`tools/dev-environment.sh --cutover-clean` in the planner makes **one ordinary commit** that puts
+every rehearsed page back to what `main` has and sets `USE_DEV_API` to `false`, leaving alone (and
+naming) any page a person edited after the last publish — read those; none may name a rehearsal
+night. Then push normally. **Never force-push this branch.** The rehearsal commits stay in its
+history, which ticket 34 Q8b accepted because the branch has been public all along; what keeps their
+real names out of `main` is that **step 28a is a squash merge**, so `main` gets one commit without
+them.
 
 **`/leaguemanager/` uses native ES modules**, the first in this repo. Modules are not a build step, so
 the no-bundler constraint below still holds — but **Local Development Option 1 will not work for this
@@ -84,7 +93,10 @@ Frontend → `/.netlify/functions/api` → Netlify function adds auth headers �
 
 ### Releasing
 - Before the first release with the signed admin session, set the three `ADMIN_` values in Netlify. Until then nobody can sign in to the admin page.
-- When a release needs a change in the API too, release both one right after the other, while no event is open (see `DEPLOYMENT.md` in the API repo).
+- When a release needs a change in the API too, release both one right after the other, **while no
+  event is open** — this repo first, then `bttc_api` (see the cutover note above). The rule itself is
+  recorded in the port planner's `assets/cutover-runbook.md`; `DEPLOYMENT.md` in the API repo does
+  **not** state it. Repoint this line at the API repo's `CUTOVER.md` once the runbook lands there.
 
 ### Vue.js apps (loaded via CDN)
 Each app is a self-contained directory with its own `index.html`, JS, and CSS:
