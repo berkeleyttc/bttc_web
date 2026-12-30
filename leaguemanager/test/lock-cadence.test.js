@@ -22,7 +22,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  nextPollDelay, isContended, awaitingOwnGrant,
+  nextPollDelay, isContended, awaitingOwnGrant, secondsUntil,
   LOCK_POLL_FAST_MS, LOCK_POLL_IDLE_MS, IDLE_PAUSE_MS, AWAIT_GRANT_CAP_MS,
   sameTab, becameHolder, settleLease, takeoverReply, requesterLabel,
 } from '../lock-cadence.js';
@@ -186,6 +186,48 @@ describe('awaitingOwnGrant -- the WAIT, not just the POST', () => {
     const lock = waiting();
     assert.equal(
       nextPollDelay({ lock, takingOver: awaitingOwnGrant(lock, me, NOW), reauth: true }), null);
+  });
+});
+
+describe('secondsUntil -- one deadline rule, reachable at last', () => {
+  const NOW = Date.parse('2027-01-01T19:30:00Z');
+  const iso = (ms) => new Date(ms).toISOString();
+
+  it('is null with no deadline', () => {
+    assert.equal(secondsUntil(null, NOW), null);
+    assert.equal(secondsUntil(undefined, NOW), null);
+    assert.equal(secondsUntil('', NOW), null);
+  });
+
+  it('is null on a stamp that does not parse', () => {
+    assert.equal(secondsUntil('soon', NOW), null);
+    assert.equal(secondsUntil('2027-13-45T99:99:99Z', NOW), null);
+  });
+
+  it('rounds a future deadline UP to the next whole second', () => {
+    assert.equal(secondsUntil(iso(NOW + 45000), NOW), 45);
+    assert.equal(secondsUntil(iso(NOW + 1), NOW), 1);
+    assert.equal(secondsUntil(iso(NOW + 1500), NOW), 2);
+  });
+
+  it('is 0 exactly at the deadline', () => {
+    assert.equal(secondsUntil(iso(NOW), NOW), 0);
+  });
+
+  /**
+   * THE RULE `app.js` DEPENDS ON. `deadlinePassed` is `secondsUntil(...) === 0`, so the
+   * floor at zero is what makes "the grace window has elapsed" true, and it has to stay
+   * true however far past the deadline the tab was asleep.
+   */
+  it('floors at 0 past the deadline, never going negative', () => {
+    assert.equal(secondsUntil(iso(NOW - 1), NOW), 0);
+    assert.equal(secondsUntil(iso(NOW - 600000), NOW), 0);
+  });
+
+  it('is null, not 0, with no deadline — so deadlinePassed stays false', () => {
+    // `null === 0` is false, which is how `app.js` keeps a missing `grant_after` from
+    // reading as "the window has elapsed".
+    assert.notEqual(secondsUntil(null, NOW), 0);
   });
 });
 

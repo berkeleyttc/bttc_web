@@ -107,6 +107,24 @@ function atMs(iso) {
 }
 
 /**
+ * Whole seconds until an ISO deadline, floored at zero; `null` if there is no deadline
+ * or it does not parse.
+ *
+ * `app.js` had this arithmetic written twice -- once to decide whether a challenger's
+ * grace window had elapsed, once to render the countdown -- and they are the SAME rule,
+ * because `max(0, ceil((at - now) / 1000)) === 0` exactly when `now >= at`. Neither copy
+ * was reachable from `node --test`, both being inside the Vue `setup()` closure, so
+ * flipping a `>=` in the first left the suite green while deciding when a takeover
+ * auto-completes. Same reasoning as the rest of this module: the half that has to be
+ * correct is a pure function of observable state, so it lives here.
+ */
+export function secondsUntil(iso, nowMs) {
+  const at = atMs(iso);
+  if (at === null) return null;
+  return Math.max(0, Math.ceil((at - nowMs) / 1000));
+}
+
+/**
  * Is this tab waiting on a takeover **it** asked for, that has not been granted yet?
  *
  * `takingOver` covers only the POST's own round trip: `app.js`'s `takeover()` clears the

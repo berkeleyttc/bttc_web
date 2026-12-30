@@ -38,7 +38,9 @@ import {
   session, applySession, members, lock, applyLock, isHolder, drafts, ui,
   isReadOnly, drawCommitted, eventId, staleBanner, redrawBanner, rosterChangedNotice,
 } from './store.js';
-import { nextPollDelay, settleLease, takeoverReply, awaitingOwnGrant } from './lock-cadence.js';
+import {
+  nextPollDelay, settleLease, takeoverReply, awaitingOwnGrant, secondsUntil,
+} from './lock-cadence.js';
 import { unsentGroups, unsentDraft, seatsOf } from './score-entry.js';
 
 import { RosterTab } from './tabs/roster.js';
@@ -442,9 +444,10 @@ const Shell = {
       e.returnValue = true;            // what older browsers go by
     }
 
+    // One rule, one place: `secondsUntil(...) === 0` is exactly `now >= at`, and the
+    // countdown below reads the same function.
     function deadlinePassed(grantAfter) {
-      const at = grantAfter ? Date.parse(grantAfter) : NaN;
-      return Number.isFinite(at) && Date.now() >= at;
+      return secondsUntil(grantAfter, Date.now()) === 0;
     }
 
     /**
@@ -759,11 +762,8 @@ const Shell = {
     const nowMs = ref(Date.now());
     let tickTimer = null;
 
-    const secondsLeft = computed(() => {
-      const at = lock.grantAfter ? Date.parse(lock.grantAfter) : NaN;
-      if (!Number.isFinite(at)) return null;
-      return Math.max(0, Math.ceil((at - nowMs.value) / 1000));
-    });
+    // Both reads stay INSIDE the computed so it keeps ticking with `nowMs`.
+    const secondsLeft = computed(() => secondsUntil(lock.grantAfter, nowMs.value));
 
     const countdown = computed(() => {
       const secs = secondsLeft.value;
