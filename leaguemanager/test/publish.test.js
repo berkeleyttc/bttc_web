@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME,
   linksFor, tagClass, outcomeOf, isTakenDown, clearsBracketsStale, bracketsNotice,
-  skippedNote, publishTime, appliedText, logRow,
+  skippedNote, publishTime, appliedText, logRow, instant,
 } from '../publish.js';
 
 describe('outcomeOf -- NO_CHANGES at 200 is a success, not a failure', () => {
@@ -406,5 +406,46 @@ describe('logRow -- one row derivation for both tabs', () => {
   it('is null when there is nothing live and nothing persisted', () => {
     assert.equal(logRow('brackets', {}), null);
     assert.equal(logRow('brackets'), null);
+  });
+});
+
+/**
+ * `instant` -- the zone rule `publishTime` and `clockTime` now share. F27f.
+ *
+ * A zoneless stamp read by `new Date(iso)` is taken as LOCAL, which in Berkeley is 7-8
+ * hours off. `tabs/settings.js`'s `clockTime` did exactly that, and
+ * `roster_updated_at` IS zoneless: the server builds it from
+ * `func.max(Registration.updated_at)` and production is SQLite, which returns naive
+ * datetimes. So "Roster last changed" showed hours ahead of the truth.
+ */
+describe('instant -- a zoneless stamp is UTC, not local', () => {
+  it('reads a stamp with no offset as UTC', () => {
+    assert.equal(instant('2027-01-01T19:42:00'), Date.parse('2027-01-01T19:42:00Z'));
+  });
+
+  it('agrees with the same stamp written with an explicit Z', () => {
+    assert.equal(instant('2027-01-01T19:42:00'), instant('2027-01-01T19:42:00Z'));
+  });
+
+  it('leaves an explicit offset alone', () => {
+    assert.equal(instant('2027-01-01T11:42:00-08:00'), Date.parse('2027-01-01T19:42:00Z'));
+    assert.equal(instant('2027-01-01T11:42:00-0800'), Date.parse('2027-01-01T19:42:00Z'));
+  });
+
+  it('is null on nothing and on a stamp that does not parse', () => {
+    assert.equal(instant(null), null);
+    assert.equal(instant(''), null);
+    assert.equal(instant('whenever'), null);
+  });
+
+  it('is what keeps a zoneless stamp from drifting by the local offset', () => {
+    // The defect, stated as the difference it used to make.
+    const iso = '2027-01-01T19:42:00';
+    const asLocal = new Date(iso);
+    const drift = asLocal.getTime() - instant(iso);
+    // West of Greenwich `getTimezoneOffset()` is positive, so the local reading lands
+    // LATER than the true instant -- which is why Berkeley saw the roster stamp ahead.
+    assert.equal(drift, asLocal.getTimezoneOffset() * 60000);
+    assert.equal(instant(iso), Date.parse(iso + 'Z'));
   });
 });

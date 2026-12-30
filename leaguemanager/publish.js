@@ -148,12 +148,19 @@ export function clearsBracketsStale(outcome) {
 }
 
 /**
- * A publish record's time, as a number to compare, or `null`.
+ * An ISO stamp from the API as epoch ms, or `null`.
  *
- * Records from before the review carry no offset. The server wrote those in its own time,
- * which is UTC; newer ones carry the club's offset, so the strings cannot be compared.
+ * **A ZONELESS STAMP IS READ AS UTC, NOT AS LOCAL.** Records from before the review carry
+ * no offset. The server wrote those in its own time, which is UTC; newer ones carry the
+ * club's offset, so the raw strings cannot be compared. `new Date(iso)` on a zoneless
+ * stamp reads it as LOCAL, which in Berkeley is 7-8 hours off.
+ *
+ * Exported because `tabs/settings.js`'s `clockTime` needs exactly this normalisation:
+ * `roster_updated_at` is `_iso(func.max(Registration.updated_at))` and production is
+ * SQLite, which hands back naive datetimes, so "Roster last changed" was showing 7-8
+ * hours ahead. (The lock stamps are fine -- they go through `_iso(_now())` and carry `Z`.)
  */
-function instant(iso) {
+export function instant(iso) {
   if (!iso) return null;
   const t = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + 'Z');
   return Number.isNaN(t) ? null : t;

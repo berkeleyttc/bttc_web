@@ -44,6 +44,7 @@ const { computed } = window.Vue;
 import { session, lock, isReadOnly } from '../store.js';
 import { requesterLabel } from '../lock-cadence.js';
 import { MAX_PLAYERS_PER_GROUP, MAX_SOLUTIONS_LISTED, NUM_TABLES, DISTRIBUTIONS } from '../draw.js';
+import { instant } from '../publish.js';
 
 export const SettingsTab = {
   setup() {
@@ -66,16 +67,24 @@ export const SettingsTab = {
      * **A local clock time, not an ISO string.**
      *
      * These three fields rendered the server's UTC ISO-8601 verbatim, so the operator
-     * read `2026-08-24T19:51:01.541059Z` at ten to one in the afternoon. There is no
-     * time formatter anywhere in `leaguemanager/`; this is the first, and it stays here
-     * rather than becoming a module because the two other stamps that reach a human --
-     * the takeover deadline and the eviction time -- are a countdown, not a clock.
+     * read `2026-08-24T19:51:01.541059Z` at ten to one in the afternoon. It stays a
+     * function here rather than becoming a module because the two other stamps that reach
+     * a human -- the takeover deadline and the eviction time -- are a countdown, not a
+     * clock.
+     *
+     * **The zone comes from `publish.js`'s `instant`, not from `new Date(iso)`.** A
+     * zoneless stamp read as local is 7-8 hours off in Berkeley, and `roster_updated_at`
+     * IS zoneless: the server builds it from `func.max(Registration.updated_at)` and
+     * production is SQLite, which returns naive datetimes. `publishTime` had already
+     * solved this for the publish logs; sharing it is the whole fix. (An earlier version
+     * of this comment claimed there was "no time formatter anywhere in `leaguemanager/`"
+     * -- there were two, and they disagreed.)
      */
     function clockTime(iso) {
       if (!iso) return '—';
-      const at = new Date(iso);
-      if (Number.isNaN(at.getTime())) return iso;
-      return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const at = instant(iso);
+      if (at === null) return iso;
+      return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     }
 
     const heldSince = computed(() => clockTime(lock.holder && lock.holder.acquired_at));
