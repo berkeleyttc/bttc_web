@@ -175,14 +175,21 @@ describe('the Clear controls -- ticket 19 Q11, the count is computed, never tran
     assert.equal(totalPairs([]), 0);
   });
 
-  it('words the per-group confirm with its own pair count', () => {
-    assert.equal(clearGroupPrompt(3, 15), 'Clear all 15 results for group 3?');
-    assert.equal(clearGroupPrompt(10, 21), 'Clear all 21 results for group 10?');
+  // Both confirms carry ticket 19's own sentences about the cost. The dialog exists
+  // BECAUSE there is no undo (see the note on the two functions), so the operator has to
+  // be told that much: Clear DELETEs saved rows from the server.
+  it('words the per-group confirm with its own pair count, and names the cost', () => {
+    assert.equal(clearGroupPrompt(3, 15),
+      'Clear all 15 results for group 3? This deletes them from the server. '
+      + 'There is no undo.');
+    assert.equal(clearGroupPrompt(10, 21),
+      'Clear all 21 results for group 10? This deletes them from the server. '
+      + 'There is no undo.');
   });
 
   it('words the all-groups confirm from the computed total, not from docs/00:34', () => {
     const text = clearAllPrompt(reference);
-    assert.equal(text, 'Clear results for ALL 10 groups? 180 matches.');
+    assert.equal(text, 'Clear results for ALL 10 groups? 180 matches. There is no undo.');
     assert.doesNotMatch(text, /335/);
   });
 });

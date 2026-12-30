@@ -171,11 +171,13 @@ export function totalPairs(groups) {
  * verbatim string before it was measured.
  */
 export function clearGroupPrompt(g, pairs) {
-  return 'Clear all ' + pairs + ' results for group ' + g + '?';
+  return 'Clear all ' + pairs + ' results for group ' + g
+    + '? This deletes them from the server. There is no undo.';
 }
 
 export function clearAllPrompt(groups) {
-  return 'Clear results for ALL ' + groups.length + ' groups? ' + totalPairs(groups) + ' matches.';
+  return 'Clear results for ALL ' + groups.length + ' groups? ' + totalPairs(groups)
+    + ' matches. There is no undo.';
 }
 
 const copy = (o) => JSON.parse(JSON.stringify(o));
