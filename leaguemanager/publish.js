@@ -220,6 +220,65 @@ export function isTakenDown(rrPublish) {
  *
  * Returns `'down-and-stale'`, `'down'`, `'stale'`, or `null`.
  */
+/**
+ * A publish log row, for BOTH tabs. F27a.
+ *
+ * The Draw List card and the Finalize log derived this independently, and the divergence
+ * had already shipped a bug: see `isTakenDown` above, where reading `published_at` alone
+ * blanked every cold-load record -- *"`finalize.js` already had this right; this and
+ * `tabs/draw.js` did not"*. One derivation, one place to get `at` wrong.
+ *
+ * **What stays duplicated, deliberately:** the markup and the dry-run checkbox. A table
+ * row and a one-line card genuinely differ, and sharing them would mean a props-and-emits
+ * component this app does without.
+ *
+ * `takenDown` is the caller's answer to "has a later `sleep` or `results` publish deleted
+ * this page" -- `isTakenDown(session.rrPublish)` on the Draw List tab, and `false` on
+ * Finalize, which has no take-down column. The `&& !noChanges` part of that rule lives
+ * HERE rather than in the caller, because `noChanges` is read off `live`, which only this
+ * function sees: a NO_CHANGES publish proves the page is up, so it outranks a stale
+ * take-down reading.
+ *
+ * Fields are preserved exactly as the two tabs had them. `at` reads `at` FIRST (see
+ * `isTakenDown`); `sha` is null on `No changes`, because there is no new commit to name;
+ * `Taken down` drops both the links and the skipped note, since there is no page for
+ * either to describe; `Dry run` is the only tag carrying `compare`. The `Taken down` tag
+ * string itself is a contract -- `bracketsNotice` below reads it.
+ */
+export function logRow(scope, { sending = false, live = null, persisted = null,
+  takenDown = false } = {}) {
+  if (sending) return { scope, tag: 'Sending', links: [], at: null, sha: null };
+  if (live && live.tag === 'Failed') {
+    return { scope, tag: 'Failed', error: live.error, links: [], at: null, sha: null };
+  }
+  if (live && live.tag === 'Dry run') {
+    const rec = live.record;
+    return {
+      scope, tag: 'Dry run', links: [], at: rec.at || rec.published_at,
+      sha: rec.commit_sha, compare: rec.compare_url,
+      written: rec.files_written, deleted: rec.files_deleted,
+      skipped: skippedNote(rec),
+    };
+  }
+  // Nothing live for this scope: fall back to what the server persisted. That second
+  // half is why a row survives an F5 and a trip to another tab, with no new `store.js`
+  // field -- `rr_publish` already rides the cold-load composite read.
+  const rec = live ? live.record : persisted;
+  if (!rec) return null;
+  const noChanges = !!(live && live.tag === 'No changes');
+  const down = !!takenDown && !noChanges;
+  return {
+    scope,
+    tag: down ? 'Taken down' : (noChanges ? 'No changes' : 'Committed'),
+    links: down ? [] : linksFor(scope, rec),
+    at: rec.at || rec.published_at,
+    sha: noChanges ? null : rec.commit_sha,
+    written: rec.files_written,
+    deleted: rec.files_deleted,
+    skipped: down ? null : skippedNote(rec),
+  };
+}
+
 export function bracketsNotice(bracketsStale, publishRow) {
   const down = !!publishRow && publishRow.tag === 'Taken down';
   if (down && bracketsStale) return 'down-and-stale';

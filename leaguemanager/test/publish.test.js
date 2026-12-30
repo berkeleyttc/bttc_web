@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {
   SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME,
   linksFor, tagClass, outcomeOf, isTakenDown, clearsBracketsStale, bracketsNotice,
-  skippedNote, publishTime, appliedText,
+  skippedNote, publishTime, appliedText, logRow,
 } from '../publish.js';
 
 describe('outcomeOf -- NO_CHANGES at 200 is a success, not a failure', () => {
@@ -321,5 +321,90 @@ describe('appliedText -- a rating set by hand is kept, and named', () => {
     for (const body of [{ applied, ratings_kept: [] }, { applied }]) {
       assert.equal(appliedText(body), 'Ratings applied for 2 players.');
     }
+  });
+});
+
+/**
+ * `logRow` -- the derivation BOTH publish logs now share. F27a.
+ *
+ * It was written twice, in `tabs/draw.js` and `tabs/finalize.js`, and the divergence had
+ * already shipped a bug: reading `published_at` alone blanked the time on every
+ * cold-load record, because the PERSISTED shape carries only `at` while the POST response
+ * carries both. These four cases pin the pairs that differed.
+ */
+describe('logRow -- one row derivation for both tabs', () => {
+  const POSTED = {
+    at: '2027-01-01T19:42:00Z',
+    published_at: '2027-01-01T19:42:00Z',
+    commit_sha: 'a1b2c3d4e5f6a7b8',
+    compare_url: 'https://github.test/compare/abc',
+    files_written: ['draw-brackets/index.html'],
+    files_deleted: [],
+  };
+
+  it('reads `at` FIRST, so a persisted record still shows its time', () => {
+    // The cold-load shape: `at` and nothing else. This is the bug that shipped.
+    const row = logRow('brackets', { persisted: { at: '2027-01-01T19:42:00Z' } });
+    assert.equal(row.tag, 'Committed');
+    assert.equal(row.at, '2027-01-01T19:42:00Z');
+  });
+
+  it('carries `compare` on a dry run, and only there', () => {
+    const dry = logRow('brackets', { live: { tag: 'Dry run', record: POSTED } });
+    assert.equal(dry.tag, 'Dry run');
+    assert.equal(dry.compare, 'https://github.test/compare/abc');
+    assert.deepEqual(dry.links, [], 'a dry run moved no ref, so there is nothing to link');
+
+    const committed = logRow('brackets', { live: { tag: 'Committed', record: POSTED } });
+    assert.equal(committed.compare, undefined);
+  });
+
+  it('nulls the SHA on `No changes` -- there is no new commit to name', () => {
+    const row = logRow('brackets', { live: { tag: 'No changes', record: POSTED } });
+    assert.equal(row.tag, 'No changes');
+    assert.equal(row.sha, null);
+    assert.ok(row.links.length, 'the links stay: the site already serves the right content');
+  });
+
+  it('drops the links and the skipped note once the page is taken down', () => {
+    const rec = { ...POSTED, skipped_from_index: [{ name: '1st Player' }] };
+    const up = logRow('brackets', { persisted: rec });
+    assert.ok(up.links.length);
+    assert.ok(up.skipped, 'the A-Z note shows while the page is there');
+
+    const down = logRow('brackets', { persisted: rec, takenDown: true });
+    assert.equal(down.tag, 'Taken down');
+    assert.deepEqual(down.links, [], 'the page was deleted, so the link would 404');
+    assert.equal(down.skipped, null, 'and there is no page for the note to describe');
+    assert.equal(down.sha, rec.commit_sha, 'but that commit did happen, so the SHA stays');
+    assert.equal(down.at, rec.at, 'and so does its time');
+  });
+
+  it('lets `No changes` outrank a take-down: that publish proves the page is up', () => {
+    const row = logRow('brackets', {
+      live: { tag: 'No changes', record: POSTED }, takenDown: true,
+    });
+    assert.equal(row.tag, 'No changes');
+    assert.ok(row.links.length);
+  });
+
+  it('keeps the `Taken down` tag string, which bracketsNotice reads', () => {
+    const row = logRow('brackets', { persisted: POSTED, takenDown: true });
+    assert.equal(bracketsNotice(false, row), 'down');
+    assert.equal(bracketsNotice(true, row), 'down-and-stale');
+  });
+
+  it('answers Sending and Failed without touching a record', () => {
+    assert.deepEqual(logRow('results', { sending: true }),
+      { scope: 'results', tag: 'Sending', links: [], at: null, sha: null });
+
+    const err = { text: 'GitHub refused.', code: 'REF_CONFLICT' };
+    assert.deepEqual(logRow('results', { live: { tag: 'Failed', error: err } }),
+      { scope: 'results', tag: 'Failed', error: err, links: [], at: null, sha: null });
+  });
+
+  it('is null when there is nothing live and nothing persisted', () => {
+    assert.equal(logRow('brackets', {}), null);
+    assert.equal(logRow('brackets'), null);
   });
 });

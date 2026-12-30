@@ -54,8 +54,8 @@ import {
 import { writeDraw, clearDraw, drawDraftIsLive } from '../persist.js';
 import { unsentProblem } from '../score-entry.js';
 import {
-  SCOPE_LABEL, BUTTON_LABEL, linksFor, tagClass, outcomeOf, isTakenDown,
-  clearsBracketsStale, bracketsNotice, publishTime, skippedNote,
+  SCOPE_LABEL, BUTTON_LABEL, tagClass, outcomeOf, isTakenDown, logRow,
+  clearsBracketsStale, bracketsNotice, publishTime,
 } from '../publish.js';
 import {
   drawRoster, draw, enumerateSolutions, hasQuickSolutionOption, validateSpec,
@@ -689,43 +689,20 @@ export const DrawTab = {
     const publishesCommitted = computed(() => canPublish.value && unlocked.value);
 
     /**
-     * One row, derived the way the Finalize log derives its own: whatever this tab has
-     * live, else what the server persisted. The second half is why the row survives an F5
-     * and a trip to the Scores tab, and it needs no new `store.js` field -- `rr_publish`
-     * already rides the cold-load composite read.
+     * One row, derived by `publish.js`'s `logRow` -- the SAME function the Finalize log
+     * uses. It was written twice here and there until F27a, and the divergence had
+     * already shipped a bug (see `isTakenDown`).
+     *
+     * `logRow` drops the link on a take-down rather than merely styling it, because a
+     * later `sleep` or `results` publish deleted the page and it would 404; the SHA and
+     * the time stay, because that commit did happen.
      */
-    const publishRow = computed(() => {
-      if (publishBusy.value) return { tag: 'Sending', links: [] };
-      const live = publishOutcome.value;
-      if (live && live.tag === 'Failed') return { tag: 'Failed', error: live.error, links: [] };
-      if (live && live.tag === 'Dry run') {
-        return {
-          tag: 'Dry run', links: [], at: live.record.published_at,
-          sha: live.record.commit_sha, compare: live.record.compare_url,
-          written: live.record.files_written, deleted: live.record.files_deleted,
-          skipped: skippedNote(live.record),
-        };
-      }
-      const rec = live ? live.record : (session.rrPublish ? session.rrPublish.brackets : null);
-      if (!rec) return null;
-      // A NO_CHANGES publish is the one case where the page is provably up: the tree the
-      // server would have written is the tree already on the site.
-      const noChanges = !!(live && live.tag === 'No changes');
-      const down = isTakenDown(session.rrPublish) && !noChanges;
-      return {
-        tag: down ? 'Taken down' : (noChanges ? 'No changes' : 'Committed'),
-        // The link is dropped, not merely styled: a `sleep` or `results` publish since
-        // this one deleted the page, so it would 404. The SHA and the time stay, because
-        // that commit did happen.
-        links: down ? [] : linksFor('brackets', rec),
-        // `at` first: the PERSISTED record carries only `at`, the POST response carries
-        // both. See `publish.js`'s `isTakenDown` -- reading `published_at` alone left this
-        // column blank on every cold load. `finalize.js`'s `rows` reads the same pair.
-        at: rec.at || rec.published_at, sha: noChanges ? null : rec.commit_sha,
-        written: rec.files_written, deleted: rec.files_deleted,
-        skipped: down ? null : skippedNote(rec),
-      };
-    });
+    const publishRow = computed(() => logRow('brackets', {
+      sending: publishBusy.value,
+      live: publishOutcome.value,
+      persisted: session.rrPublish ? session.rrPublish.brackets : null,
+      takenDown: isTakenDown(session.rrPublish),
+    }));
 
     /**
      * Which of the two bracket-page warnings prints, or the one sentence that stands in

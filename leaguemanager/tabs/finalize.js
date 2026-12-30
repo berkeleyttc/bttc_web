@@ -76,7 +76,7 @@ import { errorOf, rereadAfterSave } from '../api.js';
 import { session, drafts, applySession, isReadOnly, drawCommitted, eventId } from '../store.js';
 import { unsentProblem } from '../score-entry.js';
 import {
-  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, linksFor, tagClass, outcomeOf, publishTime,
+  SCOPE_LABEL, BUTTON_LABEL, SCOPE_NAME, tagClass, outcomeOf, publishTime, logRow,
   appliedText,
 } from '../publish.js';
 
@@ -205,45 +205,19 @@ export const FinalizeTab = {
 
     // ── the log ─────────────────────────────────────────────────────────────
 
-    const rows = computed(() => {
-      const out = [];
-      for (const scope of SCOPES) {
-        if (sending[scope]) {
-          out.push({ scope, tag: 'Sending', links: [], at: null, sha: null });
-          continue;
-        }
-        const live = outcome[scope];
-        if (live && live.tag === 'Failed') {
-          out.push({ scope, tag: 'Failed', error: live.error, links: [], at: null, sha: null });
-          continue;
-        }
-        if (live && live.tag === 'No changes') {
-          out.push({
-            scope, tag: 'No changes', links: linksFor(scope, live.record),
-            at: live.record.published_at, sha: null,
-          });
-          continue;
-        }
-        if (live && live.tag === 'Dry run') {
-          out.push({
-            scope, tag: 'Dry run', links: [], at: live.record.published_at,
-            sha: live.record.commit_sha, compare: live.record.compare_url,
-            written: live.record.files_written, deleted: live.record.files_deleted,
-          });
-          continue;
-        }
-        // Nothing live for this scope: fall back to what the server persisted.
-        const rec = session.rrPublish ? session.rrPublish[scope] : null;
-        if (rec) {
-          out.push({
-            scope, tag: 'Committed', links: linksFor(scope, rec),
-            at: rec.at || rec.published_at, sha: rec.commit_sha,
-            written: rec.files_written, deleted: rec.files_deleted,
-          });
-        }
-      }
-      return out;
-    });
+    /**
+     * The log, derived by `publish.js`'s `logRow` -- the SAME function the Draw List
+     * card uses, since F27a. `takenDown` is false here: this tab has no take-down
+     * column, and `sleep`/`results` are two of the scopes it publishes rather than
+     * something that happened to one.
+     */
+    const rows = computed(() => SCOPES
+      .map((scope) => logRow(scope, {
+        sending: sending[scope],
+        live: outcome[scope],
+        persisted: session.rrPublish ? session.rrPublish[scope] : null,
+      }))
+      .filter(Boolean));
 
     /**
      * Scores typed and not sent. The server rates and renders the old ones, and cannot know.
