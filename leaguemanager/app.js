@@ -24,7 +24,7 @@
  * no credential. The proxy no longer passes on `db/search`, and passes on the `PUT` only
  * after the API has accepted the caller's operator token.
  */
-const { createApp, ref, computed, watch, onMounted, onUnmounted } = window.Vue;
+const { createApp, ref, computed, watch, nextTick, onMounted, onUnmounted } = window.Vue;
 
 import {
   isAuthExpired, LEASE_LOST, leaseLostText, remedyFor, ApiError, outcomeUnknown,
@@ -119,6 +119,10 @@ const Shell = {
     let lastInteractionAt = Date.now();
 
     // ---------------------------------------------------------------- auth
+
+    // Template refs on the re-auth overlay's two fields, for the focus move above.
+    const reauthPhone = ref(null);
+    const reauthPin = ref(null);
 
     async function signIn() {
       ui.gateError = '';
@@ -603,6 +607,21 @@ const Shell = {
       drafts.draw = null;
     });
 
+    // When the overlay opens, focus must LEAVE the app behind it. Without this the
+    // operator keeps typing into a score box they cannot see: the boxes are `readonly`
+    // but carry a `@keydown`, so `key()` still edits the local draft and `maybeAuto()`
+    // can even fire a save on the dead token. `:inert` on the app below is the half that
+    // guarantees it; this focus call is the half that puts the keystrokes somewhere
+    // useful. `signIn` clears only `pin`, so `phone` usually survives the expiry --
+    // focus the field that is actually empty.
+    watch(() => ui.reauth, (open) => {
+      if (!open) return;
+      nextTick(() => {
+        const el = phone.value.trim() ? reauthPin.value : reauthPhone.value;
+        if (el) el.focus();
+      });
+    });
+
     // The one place this app touches an element outside its own render tree, and it
     // is the shell that does it. `print.css:131` puts the preview opt-in on
     // `#lm-app` itself, which `createApp().mount('#lm-app')` renders INTO rather than
@@ -811,6 +830,7 @@ const Shell = {
       staleBanner, redrawBanner, rosterChangedNotice, leaseBanner, handoverBanner, holderName,
       holderIsMe, takeoverPending, countdown, leaseError,
       signIn, signOut, selectTab, takeover,
+      reauthPhone, reauthPin,
       remedyFor, LEASE_LOST,
     };
   },
@@ -837,7 +857,11 @@ const Shell = {
       </button>
     </div>
 
-    <div v-else>
+    <!-- ':inert' is NOT one of Vue's special boolean attributes, so a plain false would
+         be written as the string inert="false" if Vue ever fell back to the attribute
+         path -- and any inert attribute at all, whatever its value, disables the subtree.
+         '|| null' makes removal unconditional. A stuck inert is a dead app. -->
+    <div v-else :inert="ui.reauth || null">
       <p v-if="fatal" class="lm-banner">{{ fatal }}</p>
 
       <!-- THE TWO APP-LEVEL BANNERS, above the tab switcher. Ticket 19 Q15: the
@@ -912,28 +936,41 @@ const Shell = {
         <span class="lm-sp"></span>
         <span v-if="isReadOnly" class="lm-code">read-only</span>
       </div>
+    </div>
 
-      <!-- THE RE-AUTH OVERLAY, over the still-mounted app. The tab strip, both drafts
-           and every scroll position are still behind it. This is what makes ticket
-           13's "without discarding unsaved client state" true rather than
-           aspirational. -->
-      <div v-if="ui.reauth" class="lm-overlay">
-        <div class="lm-overlay-panel">
-          <h3>Sign in again</h3>
-          <p class="text-muted">Your operator session expired. Nothing you have typed is lost.</p>
-          <p v-if="ui.gateError" class="lm-error">{{ ui.gateError }}</p>
-          <div class="field">
-            <label for="lm-phone2">Phone number</label>
-            <input id="lm-phone2" class="input" type="tel" v-model="phone" @keyup.enter="signIn" />
-          </div>
-          <div class="field">
-            <label for="lm-pin2">PIN</label>
-            <input id="lm-pin2" class="input" type="password" v-model="pin" @keyup.enter="signIn" />
-          </div>
-          <button class="btn btn-primary btn-block" :disabled="signingIn" @click="signIn">
-            {{ signingIn ? 'Signing in…' : 'Sign in' }}
-          </button>
+    <!-- THE RE-AUTH OVERLAY, over the still-mounted app. The tab strip, both drafts
+         and every scroll position are still behind it. This is what makes ticket
+         13's "without discarding unsaved client state" true rather than
+         aspirational.
+
+         It is a THIRD ROOT NODE rather than a child of the app above, because the app
+         above carries ':inert' while this is open and a descendant cannot opt back out
+         of an inert subtree. 'inert' is what stops keystrokes reaching the score boxes
+         behind -- they are readonly but their '@keydown' still edits the draft. Verify
+         it is gone again after sign-in: a stuck 'inert' is a dead app.
+
+         There is deliberately no Escape and no close button. The session has expired,
+         so dismissing this would leave the operator in an app that can do nothing --
+         which is also why '<dialog>.showModal()' is not used here. -->
+    <div v-if="booted && ui.reauth" class="lm-overlay" role="dialog" aria-modal="true"
+         aria-labelledby="lm-reauth-title">
+      <div class="lm-overlay-panel">
+        <h3 id="lm-reauth-title">Sign in again</h3>
+        <p class="text-muted">Your operator session expired. Nothing you have typed is lost.</p>
+        <p v-if="ui.gateError" class="lm-error">{{ ui.gateError }}</p>
+        <div class="field">
+          <label for="lm-phone2">Phone number</label>
+          <input id="lm-phone2" ref="reauthPhone" class="input" type="tel"
+                 v-model="phone" @keyup.enter="signIn" />
         </div>
+        <div class="field">
+          <label for="lm-pin2">PIN</label>
+          <input id="lm-pin2" ref="reauthPin" class="input" type="password"
+                 v-model="pin" @keyup.enter="signIn" />
+        </div>
+        <button class="btn btn-primary btn-block" :disabled="signingIn" @click="signIn">
+          {{ signingIn ? 'Signing in…' : 'Sign in' }}
+        </button>
       </div>
     </div>
   `,
