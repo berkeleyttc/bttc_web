@@ -170,9 +170,9 @@ export const PrintingTab = {
           This prints the committed draw, not the re-draw on screen.
         </div>
         <p class="text-muted" style="font-size:12px;margin-top:12px">
-          US Letter, margins zero, background graphics on. In Chrome's print dialog turn
-          <b>Headers and footers</b> off and set <b>Scale</b> to 100% — each of the three
-          defaults damages a sheet.
+          US Letter, background graphics on. In Chrome's print dialog set
+          <b>Margins</b> to None and <b>Scale</b> to 100, and turn
+          <b>Headers and footers</b> off — each of the three defaults damages a sheet.
         </p>
       </div>
     </div>
