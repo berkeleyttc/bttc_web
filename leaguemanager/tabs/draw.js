@@ -494,24 +494,34 @@ export const DrawTab = {
      */
     const problems = computed(() => {
       const out = [];
-      if (!groups.value.length) out.push('No solution has been chosen.');
+      if (!groups.value.length) out.push({ text: 'No solution has been chosen.', blocks: true });
       if (unassigned.value.length) {
-        out.push(unassigned.value.length + ' player(s) are not in a group.');
+        out.push({ text: unassigned.value.length + ' player(s) are not in a group.', blocks: true });
       }
       groups.value.forEach((g, i) => {
         if (g.length < 5 || g.length > 7) {
-          out.push('Group ' + (i + 1) + ' has ' + g.length + ' players — the server allows 5 to 7.');
+          out.push({
+            text: 'Group ' + (i + 1) + ' has ' + g.length + ' players — the server allows 5 to 7.',
+            blocks: true,
+          });
         }
       });
       if (unrated.value.length) {
-        out.push(unrated.value.length + ' player(s) have no rating. A draw rating of 0 seeds them last.');
+        // `unrated` is a WARNING, not a blocker: a newcomer's 0 is the operator's to set,
+        // and the draw is still legal with it (ticket 29: a server-side `RATING_MISSING`
+        // was offered and declined -- a hard block at 7:25pm is a worse failure than a
+        // visible list). Everything else here is a real refusal. `blocks` carries that,
+        // so rewording this sentence can no longer turn the warning into a blocker.
+        out.push({
+          text: unrated.value.length + ' player(s) have no rating. A draw rating of 0 seeds them last.',
+          blocks: false,
+        });
       }
       return out;
     });
 
-    // `unrated` is a WARNING, not a blocker: a newcomer's 0 is the operator's to set,
-    // and the draw is still legal with it. Everything else is a real refusal.
-    const blocking = computed(() => problems.value.filter((p) => !p.includes('no rating')));
+    const blocking = computed(() => problems.value.filter((p) => p.blocks));
+    const warnings = computed(() => problems.value.filter((p) => !p.blocks));
 
     // `scoresExist` blocks committing as well as unlocking. Without it, an operator who
     // unlocked BEFORE a score was entered still has a live "Re-commit draw" button, and
@@ -759,7 +769,7 @@ export const DrawTab = {
     return {
       session, isReadOnly, drawCommitted, busy, banner,
       tableCount, promotionGap, solutionIndex, solutions, curated, summary,
-      rows, unassigned, moveOptions, onMove, problems, blocking, canCommit,
+      rows, unassigned, moveOptions, onMove, problems, blocking, warnings, canCommit,
       commit, discard, players,
       frozen, scoresExist, startedReason, appliedReason, unsentScores, redraw, unlocked,
       specText, specError, specNote, onSpecChange,
@@ -854,9 +864,8 @@ export const DrawTab = {
           <p v-if="appliedReason" class="lm-reason">{{ appliedReason }}</p>
           <p v-else-if="startedReason" class="lm-reason">{{ startedReason }}</p>
           <p v-if="unsentScores" class="lm-reason">{{ unsentScores }}</p>
-          <p v-for="p in blocking" :key="p" class="lm-reason">{{ p }}</p>
-          <p v-for="p in problems" :key="'w' + p" class="lm-saved"
-             v-show="!blocking.includes(p)">{{ p }}</p>
+          <p v-for="p in blocking" :key="p.text" class="lm-reason">{{ p.text }}</p>
+          <p v-for="p in warnings" :key="'w' + p.text" class="lm-saved">{{ p.text }}</p>
           <!-- Cancelling a re-draw changes only this tab, so it needs no lease. -->
           <button class="btn btn-secondary btn-block" style="margin-top:12px" type="button"
                   :disabled="busy || (!drawCommitted && isReadOnly)" @click="discard">
