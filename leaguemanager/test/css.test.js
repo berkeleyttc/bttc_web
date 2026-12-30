@@ -236,9 +236,15 @@ describe('the two required print properties — ticket 18 via ticket 23 Q11', ()
     assert.ok(page, 'no @page rule');
     assert.match(page[1], /size\s*:\s*letter/,
       'US Letter is hardcoded — A4 was built, verified at 595x842pt, and dropped');
-    assert.match(page[1], /margin\s*:\s*0\b/,
+    // `/margin\s*:\s*0\b/` did NOT enforce this message: `\b` matches between `0` and
+    // `.`, so `margin: 0.5in` passed, and so did `margin: 0 0 0 1in`. The most likely
+    // real regression -- someone adds a fractional-inch margin so a printer stops
+    // clipping -- shifted every coordinate with the suite still green.
+    assert.match(page[1].trim(), /(?:^|[;\s])margin\s*:\s*0\s*(?:;|$)/,
       "ticket 09's coordinates are measured from the PAPER corner, because the C# never "
       + 'sets OriginAtMargins; a non-zero page margin shifts every one of them');
+    assert.doesNotMatch(page[1], /margin-(top|right|bottom|left)\s*:/,
+      'a margin longhand inside @page shifts the same coordinates the shorthand does');
   });
 
   it('print-color-adjust: exact reaches every fill that carries meaning', () => {
