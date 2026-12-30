@@ -27,7 +27,7 @@
 const { createApp, ref, computed, watch, nextTick, onMounted, onUnmounted } = window.Vue;
 
 import {
-  isAuthExpired, LEASE_LOST, leaseLostText, remedyFor, ApiError, outcomeUnknown,
+  isAuthExpired, leaseLostText, ApiError, outcomeUnknown,
 } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
@@ -713,7 +713,9 @@ const Shell = {
       // evicted. That is the one case that may have work to reassure anybody about, and
       // it is the case `CLIENT_CODES.LEASE_LOST` was written for -- a string that has been
       // unreachable since it was added, because nothing in the template referenced it
-      // and `remedyFor`/`LEASE_LOST` were returned from `setup()` into a void.
+      // and `remedyFor`/`LEASE_LOST` were returned from `setup()` into a void. They are
+      // no longer returned, nor imported: `leaseLostText` is the only one of the three
+      // this file uses, and `test/api.test.js` imports the other two from `api.js`.
       if (lock.lost) return leaseLostText(false, hasUnsavedWork());
       return holderName.value + ' is running tonight’s session.';
     });
@@ -834,7 +836,6 @@ const Shell = {
       holderIsMe, takeoverPending, countdown, leaseError,
       signIn, signOut, selectTab, takeover,
       reauthPhone, reauthPin,
-      remedyFor, LEASE_LOST,
     };
   },
 
