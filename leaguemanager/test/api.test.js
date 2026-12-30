@@ -199,10 +199,20 @@ describe('the thirty-four-code mirror of helpers/errors.py', () => {
       'You took the session over in another tab. This tab is read-only.');
   });
 
-  it('does not register the six codes as raised by anything this app calls', () => {
-    // Ticket 28 Q2's conversion is cutover work and rewrites registration/, signup/
-    // and roster/ -- not this app. They are mirrored so the vocabulary agrees before
+  it('mirrors the five ticket 28 Q2 codes that nothing this app calls raises', () => {
+    // Ticket 28 Q2's conversion is cutover work and rewrites TWO apps -- registration/
+    // and signup/ -- not this one. (`roster/` reads `success` zero times, so it is not
+    // in the conversion at all.) These five are mirrored so the vocabulary agrees before
     // either side speaks it.
+    //
+    // Q2's list reads as six. It is five: `PLAYER_NOT_FOUND` is left out on purpose,
+    // because `/rr/roster/update`, `/add` and `/remove` DO raise it, so it fails the
+    // "nothing this app calls raises it" test the other five pass. `WIRE_CODES` carries
+    // no raised-by data, so that property is not expressible here as an assertion --
+    // this checks only that each of the five is present in the mirror.
+    //
+    // Do NOT add `PHONE_MISMATCH` or `WAIVER_REQUIRED` to reach six: they arrived by
+    // merging `main`, not from Q2.
     for (const code of ['ALREADY_REGISTERED', 'EVENT_CLOSED', 'NOT_REGISTERED',
                         'INVALID_PIN', 'ALREADY_SIGNED_UP']) {
       assert.ok(WIRE_CODES[code], code + ' is missing from the mirror');
