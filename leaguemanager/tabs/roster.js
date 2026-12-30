@@ -621,24 +621,24 @@ export const RosterTab = {
       <div v-if="mode === 'edit' || mode === 'create'">
         <div class="card-kicker">{{ mode === 'create' ? 'New member' : 'Edit details' }}</div>
         <div class="lm-row2">
-          <div class="field"><label>First name</label>
-            <input class="input" v-model="form.first_name" /></div>
-          <div class="field"><label>Last name</label>
-            <input class="input" v-model="form.last_name" /></div>
+          <div class="field"><label for="lm-first">First name</label>
+            <input id="lm-first" class="input" v-model="form.first_name" /></div>
+          <div class="field"><label for="lm-last">Last name</label>
+            <input id="lm-last" class="input" v-model="form.last_name" /></div>
         </div>
         <div class="lm-row2">
-          <div class="field"><label>Phone</label>
-            <input class="input" v-model="form.phone_number" inputmode="tel" />
+          <div class="field"><label for="lm-member-phone">Phone</label>
+            <input id="lm-member-phone" class="input" v-model="form.phone_number" inputmode="tel" />
             <p v-if="phoneHint" class="text-muted">{{ phoneHint }}</p></div>
-          <div class="field"><label>Rating</label>
-            <input class="input" v-model="form.latest_rating" inputmode="numeric" />
+          <div class="field"><label for="lm-rating">Rating</label>
+            <input id="lm-rating" class="input" v-model="form.latest_rating" inputmode="numeric" />
             <p v-if="ratingHint" class="text-muted">{{ ratingHint }}</p>
             <p v-if="signUpRating" class="text-muted">Rated {{ signUpRating }} at sign-up.
               Leave blank to keep that; a rating typed here replaces it.</p>
             <p v-if="unchanged.rating" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         </div>
-        <div class="field"><label>Email</label>
-          <input class="input" v-model="form.email" type="email" />
+        <div class="field"><label for="lm-email">Email</label>
+          <input id="lm-email" class="input" v-model="form.email" type="email" />
           <p v-if="unchanged.email" class="text-muted">Left unchanged — blank does not clear it.</p></div>
         <div class="field"><label for="lm-age">Age status</label>
           <select id="lm-age" class="input" v-model="form.age_status">

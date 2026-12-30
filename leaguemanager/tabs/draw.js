@@ -792,13 +792,13 @@ export const DrawTab = {
         <div class="card-kicker">Solutions</div>
         <div class="lm-row2" style="margin:12px 0">
           <div class="field" style="width:130px">
-            <label>Club tables</label>
-            <input class="input" type="number" min="1" v-model.number="tableCount"
+            <label for="lm-tables">Club tables</label>
+            <input id="lm-tables" class="input" type="number" min="1" v-model.number="tableCount"
                    :disabled="isReadOnly || frozen" />
           </div>
           <div class="field" style="width:130px">
-            <label>Promotion gap</label>
-            <input class="input" type="number" min="0" v-model.number="promotionGap"
+            <label for="lm-gap">Promotion gap</label>
+            <input id="lm-gap" class="input" type="number" min="0" v-model.number="promotionGap"
                    :disabled="isReadOnly || frozen" />
           </div>
         </div>

@@ -492,9 +492,11 @@ export const ScoresTab = {
             <div class="lm-cell-label">{{ c.lo }} v {{ c.hi }}</div>
             <div class="lm-cell-boxes">
               <input :value="val(c.key,'a')" readonly
+                     :aria-label="c.lo + ' v ' + c.hi + ', games for ' + c.lo"
                      :class="{ 'lm-empty': !val(c.key,'a'), 'lm-flash': flash === c.key+'a' }"
                      @keydown="key($event, c.key, 'a')" />
               <input :value="val(c.key,'b')" readonly
+                     :aria-label="c.lo + ' v ' + c.hi + ', games for ' + c.hi"
                      :class="{ 'lm-empty': !val(c.key,'b'), 'lm-flash': flash === c.key+'b' }"
                      @keydown="key($event, c.key, 'b')" />
             </div>
