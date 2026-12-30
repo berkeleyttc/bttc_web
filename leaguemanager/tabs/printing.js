@@ -139,8 +139,11 @@ export const PrintingTab = {
 
   template: `
   <div>
-    <!-- Screen chrome. print.css hides .lm-screen-only inside @media print. -->
-    <div class="lm-screen-only">
+    <!-- Screen chrome. app.css hides .lm-print-controls inside @media print, beside the
+         rest of the shell. It does NOT use print.css's .lm-screen-only: that class also
+         carries the preview harness's own font and padding, which insets this card and
+         shrinks its text below every other tab's. -->
+    <div class="lm-print-controls">
       <div class="card" style="margin-bottom:24px">
         <div class="card-kicker">Choose what to print</div>
         <div class="lm-row2" style="flex-wrap:wrap;margin:12px 0">

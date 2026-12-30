@@ -956,7 +956,8 @@
 	#lm-app .lm-gate,
 	#lm-app .lm-preview,
 	#lm-app .lm-overlay,
-	#lm-app .lm-unsent {
+	#lm-app .lm-unsent,
+	#lm-app .lm-print-controls {
 		display: none;
 	}
 
