@@ -14,10 +14,10 @@ The whole plan lives outside this repo, at `port-planner/.scratch/league-manager
 
 **Work on `feature/league-manager`.** It is pushed and tracking. Do not commit port work to `main`.
 
-**Never `git add -A` in this repo.** The working copy's `env.js` differs from `origin/main`: it
-hardcodes the backend host, a **live `API_KEY` and an `ADMIN_PASSWORD`**, none of which are on
-`origin/main`, where `API_URL` is the Netlify proxy. This repo is **public** and the branch has an
-upstream, so one careless stage-and-push publishes both credentials. Stage by path, every time.
+**Never `git add -A` in this repo.** It is **public** and the branch has an upstream, so one careless
+stage-and-push publishes whatever is in the working copy. Stage by path, every time. `env.js` is
+served to every visitor: never put a key or a password in it, not even for a local test. The API key
+belongs in Netlify's settings, or in `.env`, which git ignores.
 
 **`main` requires a pull request** — classic branch protection. Two things follow:
 
