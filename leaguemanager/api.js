@@ -85,7 +85,7 @@ export const GATED_MUTATIONS = Object.freeze([
  * module rather than as literals, and the reason this mirror exists at all.
  *
  * `status` is carried so the mirror can be checked against the registry's own tally
- * (409 x21, 404 x3, 401 x3, 403 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
+ * (409 x22, 404 x3, 401 x4, 403 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
  * coins a code adds it **here and in `errors.py` in the same change**.
  */
 export const WIRE_CODES = Object.freeze({
