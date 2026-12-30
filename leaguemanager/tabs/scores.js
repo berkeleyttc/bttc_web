@@ -55,7 +55,7 @@
 const { ref, computed, watch } = window.Vue;
 
 import { api } from '../client.js';
-import { ApiError, outcomeUnknown } from '../api.js';
+import { ApiError, errorOf, outcomeUnknown } from '../api.js';
 import { session, drafts, scoring, isReadOnly, eventId, applySession } from '../store.js';
 import {
   ALPHABET, entered as enteredIn, invalidKeys as invalidKeysIn, hasInvalid as hasInvalidIn,
@@ -85,9 +85,6 @@ const FAIL_ACTIONS = {
 
 /** How long a save may be out before the operator is told. It is never given up on. */
 const SLOW_SAVE_MS = 20000;
-
-/** The words a banner uses for a failed call. */
-const said = (err) => (err instanceof ApiError ? (err.remedy || err.detail || err.message) : String(err));
 
 export const ScoresTab = {
   setup() {
@@ -302,9 +299,15 @@ export const ScoresTab = {
         // they are not.
         const [how, what] = outcomeUnknown(err)
           ? ['unconfirmed', 'may not have been saved'] : ['failed', 'was not saved'];
+        // `errorOf` keeps the server's own words (`detail`) and the canned instruction
+        // (`remedy`) apart, so the banner can print both lines. The old `said()` collapsed
+        // them and preferred the remedy, which dropped the server's identification of
+        // which cell and which person on the one tab entering 330 scores under time.
+        const e = errorOf(err);
         banner[g] = {
           title: (auto ? 'Auto-save ' + how + ' — ' : '') + 'Group ' + g + ' ' + what,
-          message: said(err),
+          message: e.text,
+          remedy: e.remedy,
           actions: FAIL_ACTIONS[code] || ['Retry'],
           code,
           group: g,
@@ -328,7 +331,7 @@ export const ScoresTab = {
           delete banner[g];
         } catch (err) {
           // Beside the save's failure, which still stands, and with the same buttons.
-          shown.note = said(err);
+          shown.note = errorOf(err).text;
         } finally {
           scoring.reloading = false;
           takeWaiting(scoring.waiting, null).forEach(maybeAuto);
@@ -470,7 +473,7 @@ export const ScoresTab = {
            auto-submit fires without the operator's hand on it and would eat the next
            keystroke in another group. -->
       <div class="lm-banner" v-if="banner[cur]">
-        <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
+        <span class="lm-who"><b>{{ banner[cur].title }}</b> — {{ banner[cur].message }}<span v-if="banner[cur].remedy"><br />{{ banner[cur].remedy }}</span><span v-if="banner[cur].note"><br />{{ banner[cur].note }}</span></span>
         <span v-if="banner[cur].code" class="lm-code">{{ banner[cur].code }}</span>
         <button v-for="a in banner[cur].actions" :key="a" class="btn btn-secondary"
                 type="button" :disabled="a === 'Retry' ? held() : scoring.reloading || scoring.saving"
