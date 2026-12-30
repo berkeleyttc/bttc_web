@@ -41,7 +41,7 @@ inherits. `bttc-api-dev` publishes **to this branch** (`BTTC_GH_BRANCH`), so a r
 rebuilds the preview and never the club site — and leaves commits authored by *BTTC Publisher* on
 the branch. **Before the branch merges, drop every one of those and the flip commit by rebase**
 (`tools/dev-environment.sh --cutover-clean` in the planner does it and checks
-`git log origin/main..HEAD --author='BTTC Publisher'` is empty). They are rehearsal artifacts
+`git log origin/main..HEAD --author='bttc-publisher\[bot\]'` is empty). They are rehearsal artifacts
 carrying real names; they must not reach `main`'s history.
 
 **`/leaguemanager/` uses native ES modules**, the first in this repo. Modules are not a build step, so
