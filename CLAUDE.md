@@ -91,6 +91,12 @@ Frontend → `/.netlify/functions/api` → Netlify function adds auth headers �
 ### Tests
 `node --test tests/*.test.js leaguemanager/test/*.test.js` (Node 20, no packages to install).
 
+GitHub runs tests on every pull request (`.github/workflows/tests.yml`, added on `main` after ticket
+27 Q3 recorded that this repo would get no workflow). **It runs `tests/*.test.js` only**, so the 325
+tests under `leaguemanager/test/` do not run in CI — run the full command above by hand. Do not use
+the bare-directory form `node --test leaguemanager/test/`: it fails on Node 24
+(`leaguemanager/test/README.md:14-15`).
+
 ### Releasing
 - Before the first release with the signed admin session, set the three `ADMIN_` values in Netlify. Until then nobody can sign in to the admin page.
 - When a release needs a change in the API too, release both one right after the other, **while no

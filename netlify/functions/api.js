@@ -46,6 +46,25 @@ const PUBLIC_ROUTES = {
   'POST /player/signup': []
 };
 
+// The same, for the player stats pages. ":name" and ":id" stand for one part of the
+// path. Read-only: the stats imports must stay out of this list.
+const STATS_ROUTES = {
+  '/stats/players': [],
+  '/stats/rating-distribution': [],
+  '/stats/most-improved': ['period'],
+  '/stats/hall-of-fame': [],
+  '/stats/player/:name/rating-history': [],
+  '/stats/player/:name/match-stats': ['days_back'],
+  '/stats/player/:name/top-rated-win': [],
+  '/stats/player/:name/matches': ['page', 'page_size', 'days_back', 'tournament_id'],
+  '/stats/player/:name/tournaments': [],
+  '/stats/player/:name/vs/:name': ['page', 'page_size'],
+  '/stats/player/:name/opponents': [],
+  '/stats/player/:name/performance-vs-rating-ranges': ['days_back'],
+  '/stats/player/:name/tournament-calendar': [],
+  '/stats/tournament/:id': []
+};
+
 const ADMIN_ROUTES = {
   'GET /rr/roster': ['include_id', 'event_id'],
   'GET /rr/registration-audit': ['event_type', 'limit'],
@@ -103,10 +122,21 @@ const refuse = (statusCode, message, code) => respond(statusCode, { error: messa
 const normalisePath = (raw) => {
   let path = String(raw || '');
   if (path.startsWith(FUNCTION_PATH)) path = path.slice(FUNCTION_PATH.length);
-  try { path = decodeURIComponent(path); } catch { return null; }
-  if (/[\\\0]/.test(path)) return null;
-  const segments = path.split('/').filter((segment) => segment !== '' && segment !== '.');
-  if (segments.includes('..')) return null;  // never resolved upward
+  const segments = [];
+  for (const rawSegment of path.split('/')) {
+    // Decoded ONCE -- `%2531` must stay `%31` and not become `1`, or it would stand in
+    // for a member id -- and TOLERANTLY: a player's name may hold a bare `%` ("100% Bob"),
+    // which `decodeURIComponent` throws on. Refusing those outright hid the whole stats
+    // route for such a name.
+    let segment;
+    try { segment = decodeURIComponent(rawSegment); } catch { segment = rawSegment; }
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') return null;             // never resolved upward
+    // A separator that arrived encoded stays inside its segment and is refused, rather
+    // than silently becoming a second segment after the decode.
+    if (/[/\\\0]/.test(segment)) return null;
+    segments.push(segment);
+  }
   return `/${segments.join('/')}`;
 };
 
@@ -124,11 +154,41 @@ const findLeagueManagerRoute = (method, path) => {
 // A request for player contact details on a route that also has a public form
 const asksForAdminData = (event) => event.queryStringParameters?.include_id !== undefined;
 
-// Decides who may make this request. Returns { refusal } or { route, queryNames, operatorToken, checkOperator }
+// The stats entry that matches, with the names encoded again so that they cannot change
+// the address, or null.
+//
+// **It does NOT decode.** `main` decoded each part here, because its handler had no
+// `normalisePath`; this branch's does, and it also rejects `..`, a backslash and a NUL
+// before anything reaches this function. Decoding a second time would undo that check --
+// `%252e%252e` survives one decode as `%2e%2e` and becomes `..` on the next -- so the
+// parts arrive decoded exactly once and are re-encoded for the outbound path.
+const findStatsRoute = (method, path) => {
+  if (method !== 'GET' || !path.startsWith('/stats/')) return null;
+  const parts = path.split('/');
+  const match = Object.entries(STATS_ROUTES).find(([route]) => {
+    const wanted = route.split('/');
+    return wanted.length === parts.length
+      && wanted.every((part, i) => (part.startsWith(':') ? parts[i] !== '' : part === parts[i]));
+  });
+  return match && { path: parts.map(encodeURIComponent).join('/'), parameters: match[1] };
+};
+
+// Decides who may make this request.
+// Returns { refusal } or { route, queryNames, operatorToken, checkOperator, outboundPath }
 const authorise = (event, path) => {
   const route = `${event.httpMethod} ${path}`;
   const isPublic = Object.hasOwn(PUBLIC_ROUTES, route);
   const isAdminRoute = Object.hasOwn(ADMIN_ROUTES, route);
+
+  // Player stats are public and read-only: no admin session, no operator token. Checked
+  // before the two tables so a stats path can never pick up an admin route's parameters.
+  if (!isPublic && !isAdminRoute) {
+    const statsRoute = findStatsRoute(event.httpMethod, path);
+    if (statsRoute) {
+      return { route, queryNames: statsRoute.parameters, outboundPath: statsRoute.path };
+    }
+  }
+
   const needsAdmin = isAdminRoute && (!isPublic || asksForAdminData(event));
 
   if (isPublic && !needsAdmin) return { route, queryNames: PUBLIC_ROUTES[route] };
@@ -169,7 +229,7 @@ const handler = async (event) => {
   const path = normalisePath(event.path);
   if (path === null) return refuse(404, 'Not found', 'ROUTE_NOT_ALLOWED');
 
-  const { refusal, route, queryNames, operatorToken, checkOperator } = authorise(event, path);
+  const { refusal, route, queryNames, operatorToken, checkOperator, outboundPath } = authorise(event, path);
   if (refusal) return refusal;
 
   const query = new URLSearchParams();
@@ -198,7 +258,9 @@ const handler = async (event) => {
       const operatorRefusal = await refusalOfOperator(headers);
       if (operatorRefusal) return operatorRefusal;
     }
-    return await passOn(await fetch(`${BTTC_API_URL}${path}${queryString}`, requestOptions));
+    // `outboundPath` is the stats path with its names encoded again; every other route
+    // sends the normalised path as matched, so the two cannot differ.
+    return await passOn(await fetch(`${BTTC_API_URL}${outboundPath ?? path}${queryString}`, requestOptions));
   } catch (error) {
     // Log the route only: the query string can hold a phone number, and the
     // response must not reveal the hidden API address
@@ -208,4 +270,7 @@ const handler = async (event) => {
 };
 
 // The lists and the matching are exported for the tests
-module.exports = { handler, PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES, OPERATOR_CHECKED_HERE, normalisePath, findLeagueManagerRoute };
+module.exports = {
+  handler, PUBLIC_ROUTES, ADMIN_ROUTES, LEAGUE_MANAGER_ROUTES, STATS_ROUTES,
+  OPERATOR_CHECKED_HERE, normalisePath, findLeagueManagerRoute, findStatsRoute
+};
