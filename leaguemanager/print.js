@@ -266,20 +266,14 @@ export function tablesUsed(groupTables, numClubTables = TABLES_AVAILABLE) {
 /**
  * `LayoutTableMapHeader()`, TableMapping.cs:373-410 -- the printed map's header block.
  *
- * `tables_used/` is omitted when no solution is selected (Note 1 at :370-372), and the
- * solution string has all commas stripped (:379-381).
+ * `tables_used/` is omitted when the caller has no count (Note 1 at :370-372). The C#
+ * header ends with the selected solution; the club asked for that to be left off.
  */
-export function floorMapHeader({ dateStr, groups, players, tablesUsed, clubTables,
-                                solution }) {
-  const lines = [
+export function floorMapHeader({ dateStr, groups, players, tablesUsed, clubTables }) {
+  return [
     'Berkeley Table Tennis Club',
     dateStr,
     `${groups} groups, ${players} players`,
+    tablesUsed ? `${tablesUsed}/${clubTables} tables` : `${clubTables} tables`,
   ];
-  lines.push(solution ? `${tablesUsed}/${clubTables} tables` : `${clubTables} tables`);
-  if (solution) {
-    lines.push('selected solution =');
-    lines.push(`  - ${solution.split('»')[0].replace(/,/g, '').trim()}`);
-  }
-  return lines;
 }

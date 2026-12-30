@@ -151,14 +151,14 @@ describe('the text fragments — docs/10 2.1 and 2.5', () => {
     assert.match(captionFor(1.5), /shared table is in gray/);
   });
 
-  it('builds the printed map header, dropping tables-used with no solution', () => {
-    const withSolution = floorMapHeader({
+  it('builds the printed map header, dropping tables-used with no count', () => {
+    const counted = floorMapHeader({
       dateStr: 'Friday, Aug 7, 2026', groups: 10, players: 64,
-      tablesUsed: 20, clubTables: 20, solution: '6², 6² » something',
+      tablesUsed: 20, clubTables: 20,
     });
-    assert.deepEqual(withSolution, [
+    assert.deepEqual(counted, [
       'Berkeley Table Tennis Club', 'Friday, Aug 7, 2026', '10 groups, 64 players',
-      '20/20 tables', 'selected solution =', '  - 6² 6²',
+      '20/20 tables',
     ]);
     const without = floorMapHeader({
       dateStr: 'Friday, Aug 7, 2026', groups: 10, players: 64, clubTables: 20,

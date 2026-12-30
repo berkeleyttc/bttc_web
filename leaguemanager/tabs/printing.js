@@ -106,10 +106,10 @@ export const PrintingTab = {
       dateStr: dateStr.value,
       groups: session.groups.length,
       players: session.groups.reduce((n, g) => n + g.players.length, 0),
-      tablesUsed: tablesUsed(groupTables.value, clubTables.value),
+      // Draws from before the server stored a spec show the club's tables only.
+      tablesUsed: session.settings && session.settings.spec
+        ? tablesUsed(groupTables.value, clubTables.value) : null,
       clubTables: clubTables.value,
-      // Draws from before the server stored a spec keep the four-line header.
-      solution: (session.settings && session.settings.spec) || null,
     }).join('\n'));
 
     const mapColumns = computed(() => floorMapColumns(groupTables.value, clubTables.value));
