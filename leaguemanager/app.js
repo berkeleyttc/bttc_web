@@ -27,7 +27,7 @@
 const { createApp, ref, computed, watch, nextTick, onMounted, onUnmounted } = window.Vue;
 
 import {
-  isAuthExpired, leaseLostText, ApiError, outcomeUnknown,
+  isAuthExpired, leaseLostText, ApiError, outcomeUnknown, signInError,
 } from './api.js';
 import { api, tabSessionId } from './client.js';
 import {
@@ -148,7 +148,7 @@ const Shell = {
           schedulePoll();
         }
       } catch (err) {
-        ui.gateError = err instanceof ApiError ? (err.remedy || err.message) : String(err);
+        ui.gateError = signInError(err);
       } finally {
         signingIn.value = false;
       }

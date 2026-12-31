@@ -428,6 +428,7 @@ for (const [status, code, detail, shown] of [
   [403, 'PHONE_MISMATCH', 'x', /^That phone number does not match/],
   [409, 'WAIVER_REQUIRED', 'x', /^You must accept the liability waiver/],
   [403, 'A_NEW_CODE', 'The words of the API', /The words of the API/],
+  [429, 'TOO_MANY_PINS', 'Too many wrong PINs. Try again in 15 minutes.', /^Too many wrong PINs\. Try again in 15 minutes\.$/],
   [503, 'DB_BUSY', 'Busy', /temporarily busy/]
 ]) {
   test(`a registration refused with ${code} says why, and is not reported as maybe done`, async () => {
@@ -439,6 +440,13 @@ for (const [status, code, detail, shown] of [
     assert.equal(app.isSubmitting.value, false);
   });
 }
+
+test('an unregistration refused after too many wrong PINs shows the API’s sentence', async () => {
+  const detail = 'Too many wrong PINs. Try again in 15 minutes.';
+  const { app } = await signedIn({ '/rr/unregister': () => ({ status: 429, body: { detail, code: 'TOO_MANY_PINS', retry_after: 900 } }), '/rr/search': found({ is_registered: true }) });
+  await unregister(app);
+  assert.equal(app.unregistrationErrorMessage.value, detail);
+});
 
 test('a 200 is a success, whether or not the body says so', async () => {
   const { app } = await signedIn({

@@ -75,7 +75,7 @@ export const GATED_MUTATIONS = Object.freeze([
 ]);
 
 /**
- * The thirty-four codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
+ * The thirty-five codes of `bttc_api/helpers/errors.py`, each with the operator's remedy.
  *
  * Ticket 23 Q14 wrote **eleven** and ticket 28 corrected it: the registry had thirty,
  * and the eleven were missing `LEASE_HELD`, `REF_CONFLICT`, `NO_CHANGES`,
@@ -85,7 +85,7 @@ export const GATED_MUTATIONS = Object.freeze([
  * module rather than as literals, and the reason this mirror exists at all.
  *
  * `status` is carried so the mirror can be checked against the registry's own tally
- * (409 x22, 404 x3, 401 x4, 403 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
+ * (409 x22, 404 x3, 401 x4, 403 x1, 429 x1, 503 x2, 500 x1, 200 x1). Any later ticket that
  * coins a code adds it **here and in `errors.py` in the same change**.
  */
 export const WIRE_CODES = Object.freeze({
@@ -143,6 +143,9 @@ export const WIRE_CODES = Object.freeze({
     'That phone number and PIN do not match. The two are not distinguished, so check both.' },
   NOT_OPERATOR: { status: 403, remedy:
     'That account is not a director or admin.' },
+  // The API's `detail` says how long to wait, so the sign-in shows that instead.
+  TOO_MANY_PINS: { status: 429, remedy:
+    'Too many wrong PINs. Wait a while, then try again.' },
   SIGNING_SECRET_MISSING: { status: 503, remedy:
     'A signing credential is not set on the server. GET /health’s secrets block says which one.' },
   // What the re-auth overlay keys on. See `isAuthExpired` below.
@@ -254,6 +257,12 @@ export class ApiError extends Error {
 /** True when the operator's token has expired or is missing -- raises the overlay. */
 export function isAuthExpired(err) {
   return err instanceof ApiError && err.code === 'TOKEN_INVALID';
+}
+
+/** What a refused sign-in says: the remedy, or the API's sentence when it has the wait. */
+export function signInError(err) {
+  if (!(err instanceof ApiError)) return String(err);
+  return (err.code === 'TOO_MANY_PINS' && err.detail) || err.remedy || err.message;
 }
 
 /**

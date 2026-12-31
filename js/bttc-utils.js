@@ -28,6 +28,7 @@ const WIRE_MESSAGES = Object.freeze({
   EVENT_CLOSED:       'Registration for this event is closed.',
   NOT_REGISTERED:     'You are not registered for this event.',
   INVALID_PIN:        'That PIN does not match.',
+  TOO_MANY_PINS:      'Too many wrong PINs. Please try again later.',
   PLAYER_NOT_FOUND:   'We could not find that player in the system.',
   ALREADY_SIGNED_UP:  'That player has already completed their signup.',
   PHONE_MISMATCH:     "That phone number does not match this player's account. Please look yourself up again.",
@@ -41,8 +42,9 @@ const WIRE_MESSAGES = Object.freeze({
  * takes the `getErrorMessage()` path unchanged, support phone number and all.
  */
 const getWireErrorMessage = (error, context = 'operation') => {
-  // The API says which it is: not open yet, already over, or the event itself is closed
-  if (error?.code === 'EVENT_CLOSED' && error.detail) return error.detail;
+  // The API says which it is (not open yet, already over, or the event itself is closed),
+  // or how long to wait after too many wrong PINs
+  if (['EVENT_CLOSED', 'TOO_MANY_PINS'].includes(error?.code) && error.detail) return error.detail;
   const mapped = error && error.code ? WIRE_MESSAGES[error.code] : null;
   return mapped || getErrorMessage(error, context);
 };

@@ -1,5 +1,5 @@
 /**
- * `api.js` -- the eight gated mutations, the thirty-four-code mirror, and the NO_CHANGES trap.
+ * `api.js` -- the eight gated mutations, the thirty-five-code mirror, and the NO_CHANGES trap.
  *
  * These are the assertions ticket 23 Q14 and ticket 28 turned into requirements, and
  * they are checkable here only because `createClient` takes its `fetch` as an argument.
@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
   createClient, WIRE_CODES, CLIENT_CODES, GATED_MUTATIONS, AUTH_HEADER,
   ApiError, isNoChanges, isAuthExpired, remedyFor, LEASE_LOST, leaseLostText, errorOf,
-  rereadAfterSave, PROXY_ERROR, outcomeUnknown, READ_TIMEOUT_MS,
+  rereadAfterSave, PROXY_ERROR, outcomeUnknown, READ_TIMEOUT_MS, signInError,
 } from '../api.js';
 
 const SESSION_ID = 'tab-7f3a9c';
@@ -150,22 +150,22 @@ describe('the three lock mutations use the BODY, not the query string', () => {
   });
 });
 
-describe('the thirty-four-code mirror of helpers/errors.py', () => {
-  it('holds exactly thirty-four wire codes', () => {
-    // errors.py's REGISTRY is pinned at thirty-four by tests/test_errors_registry.py.
+describe('the thirty-five-code mirror of helpers/errors.py', () => {
+  it('holds exactly thirty-five wire codes', () => {
+    // errors.py's REGISTRY is pinned at thirty-five by tests/test_errors_registry.py.
     // Any later ticket that coins a code adds it to BOTH in the same change.
-    assert.equal(Object.keys(WIRE_CODES).length, 34);
+    assert.equal(Object.keys(WIRE_CODES).length, 35);
   });
 
   it('matches the registry’s status breakdown', () => {
     // Ticket 28 registered thirty, nineteen of them 409s. RESULTS_APPLIED and
     // GROUP_TABLES_INVALID came from the League Manager review, PHONE_MISMATCH and
-    // WAIVER_REQUIRED from merging `main`.
+    // WAIVER_REQUIRED from merging `main`. TOO_MANY_PINS is the 429.
     const tally = {};
     for (const entry of Object.values(WIRE_CODES)) {
       tally[entry.status] = (tally[entry.status] || 0) + 1;
     }
-    assert.deepEqual(tally, { 409: 22, 404: 3, 401: 4, 403: 1, 503: 2, 500: 1, 200: 1 });
+    assert.deepEqual(tally, { 409: 22, 404: 3, 401: 4, 403: 1, 429: 1, 503: 2, 500: 1, 200: 1 });
   });
 
   it('gives every code an operator remedy that never offers a phone number', () => {
@@ -217,6 +217,28 @@ describe('the thirty-four-code mirror of helpers/errors.py', () => {
                         'INVALID_PIN', 'ALREADY_SIGNED_UP']) {
       assert.ok(WIRE_CODES[code], code + ' is missing from the mirror');
     }
+  });
+});
+
+describe('a sign-in refused after too many wrong PINs', () => {
+  const detail = 'Too many wrong PINs. Try again in 15 minutes.';
+  const refusedSignIn = () => harness({
+    status: 429, body: { code: 'TOO_MANY_PINS', detail, retry_after: 900 },
+  }).client.login('5105550100', '000000').catch((e) => e);
+
+  it('shows the API’s sentence with the time, not the remedy', async () => {
+    assert.equal(signInError(await refusedSignIn()), detail);
+  });
+
+  it('is not an expired login', async () => {
+    const err = await refusedSignIn();
+    assert.ok(!isAuthExpired(err));
+    assert.equal(err.extras.retry_after, 900);
+  });
+
+  it('still shows the remedy for other refusals', () => {
+    const err = new ApiError({ status: 401, code: 'BAD_CREDENTIALS', detail: 'no' });
+    assert.equal(signInError(err), remedyFor('BAD_CREDENTIALS'));
   });
 });
 
