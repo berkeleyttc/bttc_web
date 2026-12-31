@@ -166,7 +166,11 @@ export const RosterTab = {
       banner.value = null;
     }
 
+    /** Counts the forms opened, so a save that lands late can tell its own from a newer one. */
+    let formsOpened = 0;
+
     function startCreate() {
+      formsOpened += 1;
       Object.assign(form, blankForm());
       selectedId.value = null;
       mode.value = 'create';
@@ -180,6 +184,7 @@ export const RosterTab = {
       // only while every field is refilled from the member -- and the PIN never can be
       // (there is nothing to read it from). A partial assign would leave a PIN typed for
       // the previous member sitting in the form. See member-form.js's `editFormFor`.
+      formsOpened += 1;
       Object.assign(form, editFormFor(m));
       mode.value = 'edit';
       banner.value = null;
@@ -216,33 +221,36 @@ export const RosterTab = {
     }
 
     async function createMember() {
-      const rating = form.latest_rating.trim() === '' ? null : Number(form.latest_rating);
-      const body = await run(() => api.createMember({
+      // Read once, before the request: the operator can open another form while it is out.
+      const opened = formsOpened;
+      const sent = {
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         phone_number: form.phone_number.replace(/\D/g, ''),
         email: form.email.trim() || null,
-        latest_rating: rating,
+        latest_rating: form.latest_rating.trim() === '' ? null : Number(form.latest_rating),
         age_status: form.age_status,
-      }));
+      };
+      const body = await run(() => api.createMember(sent));
       if (!body) return;
       // THE CACHE IS APPENDED TO, NEVER REFETCHED (ticket 21 Q5). The response is
-      // {user_id} and nothing else, so the row we push is the one the form already
-      // holds. Ticket 14's single-editor lease is what makes that safe: nothing else
+      // {user_id} and nothing else, so the row we push is the one that
+      // was sent. Ticket 14's single-editor lease is what makes that safe: nothing else
       // creates members during an evening.
       appendMember({
+        ...sent,
         user_id: body.user_id,
-        first_name: form.first_name.trim(),
-        last_name: form.last_name.trim(),
-        phone_number: form.phone_number.replace(/\D/g, ''),
-        email: form.email.trim() || 'NA',
+        email: sent.email || 'NA',
         bttc_id: '',
-        latest_rating: rating,
-        age_status: form.age_status,
         role: 'player',
         is_active: true,
       });
-      select(body.user_id);
+      if (formsOpened === opened && selectedId.value === null) select(body.user_id);
+      else {
+        banner.value = {
+          text: sent.first_name + ' ' + sent.last_name + ' was created.', remedy: null, code: null,
+        };
+      }
     }
 
     /**
@@ -269,17 +277,21 @@ export const RosterTab = {
 
     async function saveMember() {
       const id = selectedId.value;
+      const opened = formsOpened;
       const { fields, cached } = memberUpdate(form, selectedMember.value);
       const ok = await run(() => api.updateMember(id, fields));
       if (!ok) return;
-      // Cleared on success as well as by `editFormFor`, so a PIN never outlives the save
-      // that wrote it -- not in the form, and not on the screen behind the operator.
-      form.token = '';
       // The endpoint returns {success, message, bttc_id, internal_user_id} and not the
       // row, so patch the cached copy rather than refetch 1,143 members for one edit.
-      const m = selectedMember.value;
+      // By id: the operator may have clicked another member while the save was out.
+      const m = members.all.find((x) => x.user_id === id);
       if (m) Object.assign(m, cached);
-      mode.value = 'view';
+      // A form opened since is left alone. Otherwise the PIN is cleared too, so that it
+      // never outlives the save that wrote it.
+      if (formsOpened === opened) {
+        form.token = '';
+        mode.value = 'view';
+      }
       // The bracket and the rating are money inputs, and `GET /rr/session` recomputes
       // `fee` and `expected_purse` on every read (session 4 dropped the frozen
       // `registrations.age_status`). Re-read so the roster row shows the new fee
@@ -598,7 +610,7 @@ export const RosterTab = {
           <!-- Only an explicit false is deleted. Null means active. -->
           <button v-if="selectedMember.is_active === false" class="btn btn-secondary"
                   type="button" :disabled="isReadOnly || busy" @click="undelete">Undelete</button>
-          <button class="btn btn-ghost" type="button" :disabled="isReadOnly" @click="startEdit">
+          <button class="btn btn-ghost" type="button" :disabled="isReadOnly || busy" @click="startEdit">
             Edit details
           </button>
           <template v-if="!selectedRosterRow && !selectedWaitlistRow">
