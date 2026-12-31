@@ -84,14 +84,23 @@ export function linksFor(scope, record) {
 
 /**
  * What `Generate results` did, from its answer. A rating set by hand since the first run is
- * kept (`ratings_kept`), and the operator is told whose. An older API does not send the list.
+ * kept (`ratings_kept`), and one corrected between the draw and the first run is replaced
+ * (`ratings_replaced`). The operator is told whose. An older API does not send the lists.
  */
 export function appliedText(body) {
-  const text = 'Ratings applied for ' + (body.applied || []).length + ' players.';
-  const kept = (body.ratings_kept || [])
-    .map((p) => p.first_name + ' ' + p.last_name + ' (' + p.rating + ')');
-  return kept.length
-    ? text + ' Kept, because the rating was set by hand since: ' + kept.join(', ') + '.' : text;
+  let text = 'Ratings applied for ' + (body.applied || []).length + ' players.';
+  const named = (p, ratings) => p.first_name + ' ' + p.last_name + ' (' + ratings + ')';
+  const kept = (body.ratings_kept || []).map((p) => named(p, p.rating));
+  if (kept.length) {
+    text += ' Kept, because the rating was set by hand since: ' + kept.join(', ') + '.';
+  }
+  const replaced = (body.ratings_replaced || [])
+    .map((p) => named(p, p.rating + ' → ' + p.new_rating));
+  if (replaced.length) {
+    text += ' Replaced a rating corrected after the draw: ' + replaced.join(', ')
+      + '. Correct it again if needed.';
+  }
+  return text;
 }
 
 export function tagClass(tag) {

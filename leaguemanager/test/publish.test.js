@@ -322,6 +322,15 @@ describe('appliedText -- a rating set by hand is kept, and named', () => {
       assert.equal(appliedText(body), 'Ratings applied for 2 players.');
     }
   });
+
+  it('names a rating corrected after the draw that was replaced', () => {
+    const ann = { first_name: 'Ann', last_name: 'Able', rating: 1900, new_rating: 1648 };
+    assert.equal(
+      appliedText({ applied, ratings_kept: [], ratings_replaced: [ann] }),
+      'Ratings applied for 2 players. Replaced a rating corrected after the draw: '
+        + 'Ann Able (1900 → 1648). Correct it again if needed.');
+    assert.equal(appliedText({ applied, ratings_replaced: [] }), 'Ratings applied for 2 players.');
+  });
 });
 
 /**
