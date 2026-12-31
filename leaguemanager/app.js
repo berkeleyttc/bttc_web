@@ -42,6 +42,7 @@ import {
   nextPollDelay, settleLease, takeoverReply, awaitingOwnGrant, secondsUntil,
 } from './lock-cadence.js';
 import { unsentGroups, unsentDraft, seatsOf } from './score-entry.js';
+import { signInPhone } from './member-form.js';
 
 import { RosterTab } from './tabs/roster.js';
 import { DrawTab } from './tabs/draw.js';
@@ -130,7 +131,7 @@ const Shell = {
       ui.gateError = '';
       signingIn.value = true;
       try {
-        const body = await api.login(phone.value.trim(), pin.value.trim());
+        const body = await api.login(signInPhone(phone.value), pin.value.trim());
         writeAuth(window.sessionStorage, body.token, body.expires_at);
         operator.value = body.operator;
         lock.userId = body.operator.id;

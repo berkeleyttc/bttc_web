@@ -142,6 +142,14 @@ export function ratingProblem(raw) {
   return Number(typed) < 100 ? 'Ratings start at 100.' : null;
 }
 
+/**
+ * A phone number as `POST /rr/login` compares it: ten digits. The rest of the site puts the
+ * dashes in by itself, so people type them here, or a +1.
+ */
+export function signInPhone(raw) {
+  return String(raw ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+}
+
 /** An edit whose phone box holds what the member has. The server keeps a phone it is not sent. */
 const samePhone = (raw, member) => !!member
   && String(raw ?? '').trim() === String(member.phone_number ?? '').trim();

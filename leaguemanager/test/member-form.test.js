@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 
 import {
   UNSET_PIN, blankForm, editFormFor, pinProblem, memberUpdate, leftUnchanged, ratingProblem,
-  phoneProblem, shownRating, copyRatings,
+  phoneProblem, shownRating, copyRatings, signInPhone,
 } from '../member-form.js';
 
 describe('pinProblem -- what the desk may set as a PIN', () => {
@@ -283,5 +283,22 @@ describe('a value that is not there', () => {
   it('is no problem as a rating: unrated, or unchanged', () => {
     assert.equal(ratingProblem(null), null);
     assert.equal(ratingProblem(undefined), null);
+  });
+});
+
+describe('signInPhone -- the phone number as the server compares it', () => {
+  it('takes it however it is typed', () => {
+    for (const typed of ['5105550101', '510-555-0101', '(510) 555-0101', ' 510 555 0101 ',
+      '+1 510 555 0101', '1-510-555-0101']) assert.equal(signInPhone(typed), '5105550101', typed);
+  });
+
+  it('drops a leading 1 only from eleven digits', () => {
+    assert.equal(signInPhone('1510555010'), '1510555010');
+    assert.equal(signInPhone('151055501011'), '151055501011');
+  });
+
+  it('is empty for nothing', () => {
+    assert.equal(signInPhone(''), '');
+    assert.equal(signInPhone(null), '');
   });
 });
