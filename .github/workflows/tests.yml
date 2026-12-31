@@ -2,6 +2,8 @@ name: Tests
 
 on:
   pull_request:
+    # The default three, and the moment a draft is marked ready: see the first step.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -13,6 +15,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
+      # A branch in test may point the preview at the test API. A pull request that is ready
+      # to merge may not: the live site would use it too.
+      - name: Check that the site uses the live API
+        if: ${{ !github.event.pull_request.draft && github.base_ref == 'main' }}
+        run: |
+          grep -q '^const USE_DEV_API = false;' netlify/functions/api.js || {
+            echo '::error file=netlify/functions/api.js::USE_DEV_API must be false before this is merged.'
+            exit 1
+          }
 
       - uses: actions/setup-node@v4
         with:
