@@ -236,6 +236,41 @@ export function sessionId(storage, randomHex) {
   return id;
 }
 
+/** Another tab is using this one's id, so this one takes a new one. */
+export function newSessionId(storage, randomHex) {
+  remove(storage, KEYS.SESSION_ID);
+  return sessionId(storage, randomHex);
+}
+
+/**
+ * Hold `id` for as long as this page is open. Resolves to the function that lets it go, or
+ * to `null` when another tab has it.
+ *
+ * "Duplicate tab" copies `sessionStorage`, the id included, and two tabs with one id both
+ * hold the lease. `locks` is `navigator.locks`: the browser frees a lock when its page goes,
+ * and nothing has to be answered by the other tab, which may be asleep. The wait is for a
+ * reload, where the page before this one may be a moment from letting go.
+ *
+ * A browser without locks keeps the id it has, as before.
+ */
+export async function holdSessionId(locks, id, waitMs = 1000) {
+  if (!locks) return () => {};
+  return new Promise((resolve) => {
+    const giveUp = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), waitMs);
+    const held = () => new Promise((letGo) => {
+      clearTimeout(timer);
+      resolve(letGo);
+    });
+    Promise.resolve()
+      .then(() => locks.request(KEYS.SESSION_ID + '_' + id, { signal: giveUp.signal }, held))
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(giveUp.signal.aborted ? null : () => {});
+      });
+  });
+}
+
 // ----------------------------------------------------------------------- the auth
 
 /** Ticket 23 Q15's cold gate. Three keys, cleared together on logout and on expiry. */

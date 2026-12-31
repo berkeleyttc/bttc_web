@@ -21,7 +21,7 @@ import {
   KEYS, DRAFT_VERSION, draftKey, drawKey,
   readDraft, writeDraft, hasStoredScores,
   readDraw, writeDraw, clearDraw, drawDraftIsLive, drawDraftHasWork, draftsToRestore,
-  sessionId, readAuth, writeAuth, clearAuth, operatorFromToken,
+  sessionId, newSessionId, holdSessionId, readAuth, writeAuth, clearAuth, operatorFromToken,
 } from '../persist.js';
 
 /** A `sessionStorage` stand-in. The same methods, no browser. */
@@ -279,6 +279,51 @@ describe('the per-tab lease identity — ticket 14 Q6', () => {
 
   it('still yields an id when storage refuses — in memory, for this page', () => {
     assert.equal(sessionId(hostileStorage(), () => 'fallback'), 'fallback');
+  });
+});
+
+/** `navigator.locks`, as much of it as is used: exclusive, and in turn. */
+function fakeLocks() {
+  const queues = new Map();
+  return {
+    request(name, { signal }, held) {
+      const before = queues.get(name) || Promise.resolve();
+      const aborted = new Promise((_, no) => {
+        signal.addEventListener('abort', () => no(new Error('AbortError')));
+      });
+      const mine = Promise.race([before, aborted]).then(() => held());
+      queues.set(name, Promise.all([before, mine.catch(() => {})]));
+      return mine;
+    },
+  };
+}
+
+describe('one id, one tab — "Duplicate tab" copies sessionStorage', () => {
+  it('refuses an id that another tab holds', async () => {
+    const locks = fakeLocks();
+    assert.equal(typeof await holdSessionId(locks, 'a', 20), 'function');
+    assert.equal(await holdSessionId(locks, 'a', 20), null);
+    assert.equal(typeof await holdSessionId(locks, 'b', 20), 'function');
+  });
+
+  it('waits for the page before a reload to let go, so the tab keeps its id', async () => {
+    const locks = fakeLocks();
+    const letGo = await holdSessionId(locks, 'a', 1000);
+    setTimeout(letGo, 20);
+    assert.equal(typeof await holdSessionId(locks, 'a', 1000), 'function');
+  });
+
+  it('keeps the id where the browser has no locks, or refuses them', async () => {
+    const refuses = { request: () => { throw new Error('SecurityError'); } };
+    assert.equal(typeof await holdSessionId(undefined, 'a'), 'function');
+    assert.equal(typeof await holdSessionId(refuses, 'a'), 'function');
+  });
+
+  it('stores the new id, and leaves the copied drafts', () => {
+    const s = fakeStorage({ [KEYS.SESSION_ID]: 'copied', [draftKey(EVENT)]: 'draft' });
+    assert.equal(newSessionId(s, () => 'new'), 'new');
+    assert.equal(sessionId(s, () => 'other'), 'new');
+    assert.equal(s.getItem(draftKey(EVENT)), 'draft');
   });
 });
 

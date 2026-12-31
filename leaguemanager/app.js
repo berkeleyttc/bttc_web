@@ -29,7 +29,7 @@ const { createApp, ref, computed, watch, nextTick, onMounted, onUnmounted } = wi
 import {
   isAuthExpired, leaseLostText, ApiError, outcomeUnknown, signInError,
 } from './api.js';
-import { api, tabSessionId } from './client.js';
+import { api, claimTab, unclaimTab } from './client.js';
 import {
   readAuth, writeAuth, clearAuth, writeDraft, drawDraftIsLive, drawDraftHasWork, clearDraw, draftsToRestore,
   operatorFromToken, hasStoredScores,
@@ -86,8 +86,6 @@ const TAB_KEYS = TABS.map((t) => t.key);
 // deadline, so counting down to it needs no server round trip -- and a number that
 // only moved every five seconds would read as frozen.
 const TICK_MS = 1000;
-
-lock.sessionId = tabSessionId;
 
 const Shell = {
   components: Object.fromEntries(TABS.map((t) => ['tab-' + t.key, t.component])),
@@ -475,6 +473,7 @@ const Shell = {
      * and is coming back, false means it is really going away.
      */
     function onPageHide(e) {
+      unclaimTab();
       if (e && e.persisted) return;      // backgrounded, not closed -- keep the lease
       releaseLease();
     }
@@ -485,12 +484,16 @@ const Shell = {
       // Anything could have happened while the page was frozen, so this tab no longer
       // counts as holding it -- which is what makes taking it back re-read the evening.
       lock.holder = null;
+      lock.sessionId = null;                      // nor is its id its own until claimed again
+      lock.sessionId = await claimTab();
       await acquireLease().catch(() => {});       // the poll below tries again
       await pollLock();
       schedulePoll();
     }
 
     function releaseLease() {
+      // Not claimed yet: the id may be the one of the tab this was duplicated from.
+      if (!lock.sessionId) return Promise.resolve();
       try {
         const r = api._describeRelease(eventId.value);
         // Returned, not awaited here: `onPageHide` and `signOut` are both leaving and
@@ -583,6 +586,7 @@ const Shell = {
         // the lease from himself and changed nothing. See `operatorFromToken`.
         const claims = operatorFromToken((readAuth(window.sessionStorage) || {}).token);
         if (claims) lock.userId = claims.user_id;
+        lock.sessionId = await claimTab();
         if (!(await firstLoad())) return;
 
         // A holder is no news: the banner names them. Anything else is said there, and the
