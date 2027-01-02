@@ -1,5 +1,5 @@
 // BTTC Player Signup
-// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, formatPhoneNumber, postChange, getChangeError
+// Utilities loaded from bttc-utils.js: getErrorMessage, getFetchOptions, handleApiResponse, validatePhone, validateEmail, validateToken, editPhoneNumber, postChange, getChangeError
 
 const { createApp, ref, reactive, computed, onMounted, nextTick, watch } = Vue;
 
@@ -191,15 +191,8 @@ const PlayerDialog = {
     // Loading state during form submission
     const isSubmitting = ref(false);
 
-    const filterNumericInput = (e, fieldName) => {
-      // Get current value and remove any non-numeric characters
-      const numericOnly = e.target.value.replace(/\D/g, '');
-      
-      // Update the field with numeric-only value
-      if (fieldName === 'phone') {
-        // Format phone number using shared utility (xxx-xxx-xxxx)
-        phoneNumber.value = formatPhoneNumber(numericOnly);
-      }
+    const filterPhoneInput = (e) => {
+      phoneNumber.value = editPhoneNumber(e, phoneNumber.value);
     };
 
     const clearValidationErrors = () => {
@@ -269,7 +262,7 @@ const PlayerDialog = {
       phoneError,
       emailError,
       isSubmitting,
-      filterNumericInput,
+      filterPhoneInput,
       handleClose,
       handleSubmit
     };
@@ -308,14 +301,13 @@ const PlayerDialog = {
               <input 
                 type="tel" 
                 id="phoneNumber"
-                v-model="phoneNumber"
+                :value="phoneNumber"
                 placeholder="xxx-xxx-xxxx"
-                maxlength="12"
                 inputmode="numeric"
                 pattern="[0-9-]*"
                 required 
                 :disabled="isSubmitting"
-                @input="filterNumericInput($event, 'phone')"
+                @input="filterPhoneInput"
               />
             </div>
             <div class="help-text">Enter 10-digit US phone number</div>
@@ -418,8 +410,7 @@ const NewPlayerForm = {
     const surveyError = ref('');
 
     const filterPhoneInput = (e) => {
-      const numericOnly = e.target.value.replace(/\D/g, '');
-      phoneNumber.value = formatPhoneNumber(numericOnly);
+      phoneNumber.value = editPhoneNumber(e, phoneNumber.value);
     };
 
     const clearValidationErrors = () => {
@@ -683,9 +674,8 @@ const NewPlayerForm = {
               <input 
                 type="tel" 
                 id="newPlayerPhone"
-                v-model="phoneNumber"
+                :value="phoneNumber"
                 placeholder="xxx-xxx-xxxx"
-                maxlength="12"
                 inputmode="numeric"
                 pattern="[0-9-]*"
                 required 
@@ -1095,17 +1085,13 @@ const PlayerSignupApp = {
 
       try {
         // Make API call to complete player signup
-        const data = await postChange('/player/signup', payload);
+        await postChange('/player/signup', payload);  // Throws when it is refused
 
-        // Check API response
-        if (data.success) {
-          // Success: Show success message inline in dialog
-          dialogSuccessMessage.value = 'Signup completed successfully!';
-          // Don't close dialog - let user see success message and click Close
-        } else {
-          // API returned error (e.g., phone number already in use)
-          dialogErrorMessage.value = data.message || 'Signup failed. Please try again.';
-        }
+        // NOTE: handleDialogClose derives `wasSuccessful` from the truthiness of
+        // dialogSuccessMessage and redirects on it, so this must stay the only place
+        // that sets it.
+        dialogSuccessMessage.value = 'Signup completed successfully!';
+        // Don't close dialog - let user see success message and click Close
       } catch (err) {
         // Network error or other exception
         dialogErrorMessage.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
@@ -1149,15 +1135,10 @@ const PlayerSignupApp = {
       }
 
       try {
-        const data = await postChange('/player/signup', payload);
+        await postChange('/player/signup', payload);  // Throws when it is refused
 
-        if (data.success) {
-          // Success: Show success message and prompt to register
-          successMessage.value = `Account created successfully! Welcome, ${firstName}!`;
-        } else {
-          // API returned error
-          error.value = data.message || 'Account creation failed. Please try again.';
-        }
+        // Success: Show success message and prompt to register
+        successMessage.value = `Account created successfully! Welcome, ${firstName}!`;
       } catch (err) {
         error.value = getChangeError(err, 'signup', HOW_TO_CHECK_SIGNUP);
       } finally {

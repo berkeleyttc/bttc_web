@@ -55,7 +55,7 @@ test('admin routes work with a session', async () => {
 test('routes the site does not use are refused, even for an admin', async () => {
   const session = await signIn();
   const calls = [
-    ['GET', '/player/db/search'], ['PUT', '/player/1'], ['DELETE', '/player/1'],
+    ['GET', '/player/db/search'], ['DELETE', '/player/1'],
     ['POST', '/users/export'], ['POST', '/users/bulk-update'], ['GET', '/refresh/all'],
     ['GET', '/openapi.json'], ['GET', '/rr/search/../../player/db/search'],
     ['GET', '//player/db/search'], ['GET', '/rr/%2e%2e/player/db/search'], ['GET', '/constructor'], ['GET', '']
@@ -64,6 +64,19 @@ test('routes the site does not use are refused, even for an admin', async () => 
     const response = await call(method, route, { session });
     assert.equal(response.statusCode, 404, `${method} ${route}`);
   }
+  assert.equal(fake.requests.length, 0);
+});
+
+test('an admin session does not let anyone change a member: that needs an operator', async () => {
+  const response = await call('PUT', '/player/1', { session: await signIn(), body: { first_name: 'Ann' } });
+  assert.equal(response.statusCode, 401);
+  assert.equal(fake.requests.length, 0);
+});
+
+test('an admin page whose session has ended is told so on a route League Manager uses too', async () => {
+  const { cookie } = await signIn();
+  const response = await call('POST', '/events/update', { session: { cookie, 'x-admin-session': 'expired' }, body: {} });
+  assert.equal(JSON.parse(response.body).code, 'ADMIN_LOGIN_REQUIRED');
   assert.equal(fake.requests.length, 0);
 });
 
@@ -155,4 +168,38 @@ test('the session cookie is hidden from scripts and never returned in the body',
   assert.match(response.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Strict/);
   const cookieKey = response.headers['Set-Cookie'].split(/[=;]/)[1];
   assert.ok(cookieKey.length > 40 && !response.body.includes(cookieKey));
+});
+
+test('a sign-in request that is damaged or incomplete is refused at once', async () => {
+  const handler = loadFunction('admin-login', env);
+  const send = (body) => handler({ ...request('POST', LOGIN), body });
+  for (const [body, message] of [
+    ['{"username":', 'Invalid request.'], [null, 'Username and password are required.'], ['null', 'Username and password are required.'],
+    ['{"username":"test-admin"}', 'Username and password are required.'], ['{"password":"test-password"}', 'Username and password are required.']
+  ]) {
+    const response = await send(body);
+    assert.equal(response.statusCode, 400, body);
+    assert.deepEqual(JSON.parse(response.body), { success: false, message });
+    assert.equal(response.headers['Set-Cookie'], undefined);
+  }
+  const response = await handler(request('GET', LOGIN));
+  assert.equal(response.statusCode, 405);
+  assert.equal(response.headers['Set-Cookie'], undefined);
+});
+
+test('a key that is signed but holds no session is refused', async () => {
+  const { createHmac } = require('node:crypto');
+  const session = await signIn();
+  const payload = Buffer.from('not a session').toString('base64url');
+  const key = `${payload}.${createHmac('sha256', ADMIN_ENV.ADMIN_SESSION_SECRET).update(payload).digest('base64url')}`;
+  const response = await call('GET', '/rr/registration-audit', { session: { ...session, 'x-admin-session': key } });
+  assert.equal(response.statusCode, 401);
+  assert.equal(fake.requests.length, 0);
+});
+
+test('the cookie needs HTTPS everywhere but on this machine', async () => {
+  const cookieFor = async (host) => (await loadFunction('admin-login', env)(
+    request('POST', LOGIN, { body: { username: 'test-admin', password: 'test-password' }, headers: { host } }))).headers['Set-Cookie'];
+  for (const host of ['localhost:8888', '127.0.0.1:8888']) assert.doesNotMatch(await cookieFor(host), /Secure/);
+  for (const host of ['example.test', 'localhost.example.test', undefined]) assert.match(await cookieFor(host), /; Secure;/);
 });

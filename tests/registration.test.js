@@ -59,11 +59,13 @@ test('the waiver is sent as its own fields, not inside the comments', async () =
 });
 
 test('the registration window is titled "Join Waitlist" only for the waitlist', () => {
-  const FULL = { isAtCapacity: true };
-  const FREE = { isAtCapacity: false };
+  const FULL = { isAtCapacity: true, joinsWaitlist: true };
+  const FREE = { isAtCapacity: false, joinsWaitlist: false };
+  const SEAT_FOR_SOMEONE_WAITING = { isAtCapacity: false, joinsWaitlist: true };
   const titled = (props) => loadPage(SCRIPTS).component('RegistrationDialog').setup({ show: true, successMessage: '', registeredStatus: '', ...props }, { emit() {} }).title.value;
   assert.equal(titled({ capacity: FREE }), 'Complete Registration');
   assert.equal(titled({ capacity: FULL }), 'Join Waitlist');
+  assert.equal(titled({ capacity: SEAT_FOR_SOMEONE_WAITING }), 'Join Waitlist');
   // Taking the last spot fills the event
   for (const registeredStatus of ['pending', 'confirmed']) {
     assert.equal(titled({ capacity: FULL, successMessage: 'ok', registeredStatus }), 'Complete Registration');
@@ -416,4 +418,157 @@ test('errors are shown right above the buttons, where the player is looking', ()
     const [error, buttons] = [template.indexOf('v-if="errorMessage"'), template.indexOf('class="dialog-buttons"')];
     assert.ok(error > template.indexOf('comments-section') && error < buttons, dialog);
   }
+});
+
+// ---- Refusals as the API sends them since League Manager: an HTTP error with a code ----
+for (const [status, code, detail, shown] of [
+  [409, 'ALREADY_REGISTERED', 'This player is already registered.', /^You are already registered for this event\.$/],
+  [409, 'EVENT_CLOSED', 'Registration has not opened yet', /^Registration has not opened yet$/],
+  [404, 'PLAYER_NOT_FOUND', 'This player is not present in the system', /^We could not find that player/],
+  [403, 'PHONE_MISMATCH', 'x', /^That phone number does not match/],
+  [409, 'WAIVER_REQUIRED', 'x', /^You must accept the liability waiver/],
+  [403, 'A_NEW_CODE', 'The words of the API', /The words of the API/],
+  [429, 'TOO_MANY_PINS', 'Too many wrong PINs. Try again in 15 minutes.', /^Too many wrong PINs\. Try again in 15 minutes\.$/],
+  [503, 'DB_BUSY', 'Busy', /temporarily busy/]
+]) {
+  test(`a registration refused with ${code} says why, and is not reported as maybe done`, async () => {
+    const { app } = await signedIn({ '/rr/register': () => ({ status, body: { detail, code } }), '/rr/search': found({ is_registered: false }) });
+    await register(app);
+    assert.match(app.registrationErrorMessage.value, shown);
+    assert.doesNotMatch(app.registrationErrorMessage.value, /may have gone through/);
+    assert.equal(app.registrationSuccessMessage.value, '');
+    assert.equal(app.isSubmitting.value, false);
+  });
+}
+
+test('an unregistration refused after too many wrong PINs shows the API’s sentence', async () => {
+  const detail = 'Too many wrong PINs. Try again in 15 minutes.';
+  const { app } = await signedIn({ '/rr/unregister': () => ({ status: 429, body: { detail, code: 'TOO_MANY_PINS', retry_after: 900 } }), '/rr/search': found({ is_registered: true }) });
+  await unregister(app);
+  assert.equal(app.unregistrationErrorMessage.value, detail);
+});
+
+test('a 200 is a success, whether or not the body says so', async () => {
+  const { app } = await signedIn({
+    '/rr/register': () => ({ body: { message: 'ok', status: 'confirmed', capacity: OPEN_CAPACITY } }),
+    '/rr/unregister': () => ({ body: { message: 'gone', capacity: OPEN_CAPACITY } })
+  });
+  await register(app);
+  assert.equal(app.registrationSuccessStatus.value, 'confirmed');
+  await unregister(app);
+  assert.equal(app.unregistrationSuccessMessage.value, 'gone');
+  assert.equal(app.players.value[0].is_registered, false);
+});
+
+test('an open seat that belongs to someone waiting is offered as the waitlist', async () => {
+  const { app } = await openPage({ waitlist_count: 1, spots_available: 1 });
+  assert.equal(app.capacity.value.isAtCapacity, false);
+  assert.equal(app.capacity.value.joinsWaitlist, true);
+  const { template } = loadPage(SCRIPTS).component('PlayerList');
+  assert.match(template, /:aria-label="\(capacity\.joinsWaitlist \?/);
+});
+
+// ---- What the page announces, and what it copes with ----
+for (const [when, now, opening] of [
+  ['earlier in the week', '2026-12-21T12:00:00-08:00', 'Thursday, December 24, 2026 at 9:00 PM PST'],
+  ['on the day, before the time', '2026-12-24T20:59:00-08:00', 'Thursday, December 24, 2026 at 9:00 PM PST'],
+  ['on the day, from the time on', '2026-12-24T21:00:00-08:00', 'Thursday, December 31, 2026 at 9:00 PM PST'],
+  ['later in the week', '2026-12-26T12:00:00-08:00', 'Thursday, December 31, 2026 at 9:00 PM PST'],
+  ['in the week the clocks change', '2027-03-12T12:00:00-08:00', 'Thursday, March 18, 2027 at 9:00 PM PDT']
+]) {
+  test(`before the event exists, the usual opening is announced ${when}`, async () => {
+    const { app } = await openPage({}, { now: () => Date.parse(now), fetch: () => ({ status: 404, body: { detail: 'Event does not exist' } }) });
+    assert.equal(app.nextOpening.value, opening);
+  });
+}
+
+test('the usual opening can be at half past', async () => {
+  const at = async (now) => (await openPage({}, {
+    now: () => Date.parse(now), fetch: () => ({ status: 404, body: {} }), env: { REGISTRATION_OPENING_HOUR: 20, REGISTRATION_OPENING_MINUTE: 30 }
+  })).app.nextOpening.value;
+  assert.equal(await at('2026-12-24T20:29:00-08:00'), 'Thursday, December 24, 2026 at 8:30 PM PST');
+  assert.equal(await at('2026-12-24T20:30:00-08:00'), 'Thursday, December 31, 2026 at 8:30 PM PST');
+});
+
+test('a date that is missing or cannot be read is left out', async () => {
+  for (const event_date of [null, 'soon']) {
+    const { app } = await openPage({ event_date });
+    assert.equal(app.formattedEventDate.value, '');
+    assert.equal(app.eventDayOfWeek.value, '');
+  }
+});
+
+test('"Updated ... ago" gives the time once the numbers are over an hour old', () => {
+  const { formatLastUpdated } = loadPage(SCRIPTS).component('CapacityBanner').methods;
+  const taken = Date.parse('2026-12-25T13:05:00-08:00');
+  const after = (seconds) => formatLastUpdated.call({ now: taken + seconds * 1000 }, taken);
+  assert.equal(after(2), '2 seconds ago');
+  assert.equal(after(60), '1 minute ago');
+  assert.equal(after(59 * 60 + 59), '59 minutes ago');
+  assert.equal(after(60 * 60), '1:05 PM');
+});
+
+test('a browser that keeps nothing, or a damaged list of numbers, does not stop the sign-in', async () => {
+  for (const localStorage of [
+    { getItem: () => '{not json', setItem: () => {} },
+    { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } }
+  ]) {
+    const page = loadPage(SCRIPTS, { fetch: () => ({ body: { players: [PLAYER], capacity: OPEN_CAPACITY } }) });
+    page.context.localStorage = localStorage;
+    const events = [];
+    const lookup = await page.setup('PlayerLookup', { registrationOpen: true }, (name) => events.push(name));
+    assert.equal(lookup.phoneHistory.value.length, 0);
+    lookup.phoneInput.value = '510-555-0111';
+    await lookup.handleSubmit({ preventDefault() {} });
+    assert.deepEqual(events, ['player-found']);
+  }
+});
+
+test('an answer without the capacity asks for another try', async () => {
+  const { app } = await openPage({});
+  app.handlePlayerFound([PLAYER], '5105550111');  // the form of an older API
+  assert.equal(app.players.value.length, 1);
+  assert.match(app.error.value, /Capacity information is missing/);
+});
+
+test('an older status answer does not replace a newer one', async () => {
+  const { page, app } = await openPage({});
+  const answer = (confirmed_count) => ({ ok: true, status: 200, json: async () => ({ ...OPEN_CAPACITY, confirmed_count }) });
+  let finishFirst;
+  page.context.fetch = () => new Promise((resolve) => { finishFirst = resolve; });
+  const first = app.loadStatus();
+  page.context.fetch = async () => answer(20);
+  await app.loadStatus();
+  finishFirst(answer(5));  // it was already on its way when the page stopped waiting for it
+  await first;
+  assert.equal(app.capacity.value.confirmedCount, 20);
+});
+
+test('a waitlist place without a number is still announced as the waitlist', async () => {
+  let { app } = await signedIn({ '/rr/register': () => ({ body: { on_waitlist: true, capacity: OPEN_CAPACITY } }) });
+  await register(app);
+  assert.equal(app.registrationSuccessMessage.value, "You're on the waitlist!");
+  ({ app } = await signedIn({ '/rr/register': () => ({ status: 502, body: {} }), '/rr/search': found({ is_registered: true, is_on_waitlist: true }) }));
+  await register(app);
+  assert.equal(app.registrationSuccessMessage.value, 'Ann Able is on the waitlist.');
+});
+
+test('a registration found without a status is shown how to pay', async () => {
+  const { app } = await signedIn({ '/rr/register': () => ({ status: 502, body: {} }), '/rr/search': found({ is_registered: true, status: null }) });
+  await register(app);
+  assert.equal(app.registrationSuccessStatus.value, 'pending');
+});
+
+test('without env.js the page says that it cannot connect, and whom to contact', async () => {
+  const page = loadPage(SCRIPTS, { env: null, fetch: () => { throw new TypeError('Failed to fetch'); } });
+  const app = await page.setup('RegistrationApp');
+  assert.match(app.statusError.value, /Unable to connect.*contact BTTC support at [\d-]{12} \(TEXT ONLY\)/);
+  assert.equal(app.registrationOpen.value, false);
+  const lookup = await page.setup('PlayerLookup', { registrationOpen: false });
+  assert.match(lookup.supportPhone, /^[\d-]{12}$/);
+});
+
+test('an env.js without the two switches leaves both off', async () => {
+  const { app } = await openPage({}, { env: { DEV_OVERRIDE: undefined, REGISTRATION_CLOSED: undefined } });
+  assert.deepEqual([app.devOverride, app.registrationClosed, app.registrationOpen.value], [false, false, true]);
 });

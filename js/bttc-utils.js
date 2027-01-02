@@ -1,6 +1,54 @@
 // BTTC Shared Utilities
 // Common functions used across Vue.js applications
 
+/**
+ * The player-facing half of `bttc_api/helpers/errors.py`'s registry.
+ *
+ * Ticket 28 Q2 converted `POST /rr/register`, `POST /rr/unregister` and
+ * `POST /player/signup` from `{"success": false}`-in-a-200 to a status code plus a
+ * machine-readable `code`. These are the codes those three endpoints can raise.
+ *
+ * **Why this is not a copy of `leaguemanager/api.js`'s WIRE_CODES.** That table is
+ * operator-voiced -- *"Use the desk controls on the Roster tab"* -- and
+ * `leaguemanager/test/api.test.js` actively FORBIDS the support phone number in it,
+ * because the operator is the person you would be calling. These pages are the opposite
+ * case: the reader is a player on a registration form, the phone number is exactly the
+ * right remedy, and `getErrorMessage()` already appends it. So the mapping is small and
+ * the fallback is the shared one.
+ *
+ * `api.js` is an ES module and this is a classic script loaded by `<script src>`, so it
+ * could not import that table even if the wording suited.
+ *
+ * **A code with no entry here is not an error.** It falls through to
+ * `getErrorMessage()`, which is what handles INTERNAL, DB_BUSY, a proxy `ROUTE_NOT_ALLOWED`
+ * or `PROXY_ERROR`, and anything a later ticket coins before this map hears about it.
+ */
+const WIRE_MESSAGES = Object.freeze({
+  ALREADY_REGISTERED: 'You are already registered for this event.',
+  EVENT_CLOSED:       'Registration for this event is closed.',
+  NOT_REGISTERED:     'You are not registered for this event.',
+  INVALID_PIN:        'That PIN does not match.',
+  TOO_MANY_PINS:      'Too many wrong PINs. Please try again later.',
+  PLAYER_NOT_FOUND:   'We could not find that player in the system.',
+  ALREADY_SIGNED_UP:  'That player has already completed their signup.',
+  PHONE_MISMATCH:     "That phone number does not match this player's account. Please look yourself up again.",
+  WAIVER_REQUIRED:    'You must accept the liability waiver to register.',
+});
+
+/**
+ * The message for a thrown error, preferring the registry code when there is one.
+ *
+ * Ticket 28 Q2. Everything without a `code` -- and every code this map does not carry --
+ * takes the `getErrorMessage()` path unchanged, support phone number and all.
+ */
+const getWireErrorMessage = (error, context = 'operation') => {
+  // The API says which it is (not open yet, already over, or the event itself is closed),
+  // or how long to wait after too many wrong PINs
+  if (['EVENT_CLOSED', 'TOO_MANY_PINS'].includes(error?.code) && error.detail) return error.detail;
+  const mapped = error && error.code ? WIRE_MESSAGES[error.code] : null;
+  return mapped || getErrorMessage(error, context);
+};
+
 const getSupportContact = () => {
   return typeof ENV !== 'undefined' 
     ? `contact BTTC support at ${ENV.SUPPORT_PHONE} (${ENV.SUPPORT_METHOD})`
@@ -36,14 +84,17 @@ const getErrorMessage = (error, context = 'operation') => {
     if (status === 0) {
       return `Connection error: The server is unreachable. Please try again later or ${supportContact}.`;
     }
+    // 503 MUST be tested before the `>= 500` catch-all. It was written after it, so it
+    // was dead code -- and ticket 28 Q9's DB_BUSY is a 503, which is exactly the case
+    // where "try again" is true and "technical difficulties" is not.
+    if (status === 503) {
+      return `Service unavailable: The service is temporarily busy. Please try again in a moment or ${supportContact}.`;
+    }
     if (status >= 500) {
       return `Server error: The service is experiencing technical difficulties. Please try again in a few moments or ${supportContact}.`;
     }
     if (status === 404) {
       return `Service not found. Please ${supportContact}.`;
-    }
-    if (status === 503) {
-      return `Service unavailable: The service is temporarily down for maintenance. Please try again later or ${supportContact}.`;
     }
   }
   
@@ -97,6 +148,8 @@ const describeErrorDetail = (detail) => {
 const handleApiResponse = async (response) => {
   if (!response.ok) {
     let errorMessage = 'Server error';
+    let errorCode = null;
+    let errorDetail = null;
     try {
       const errorData = await response.json();
       if (errorData.code === 'ADMIN_LOGIN_REQUIRED') {
@@ -107,12 +160,21 @@ const handleApiResponse = async (response) => {
       // (e.g. "An OPEN event for this type and date already exists.") reach the user
       // instead of the generic fallback.
       errorMessage = describeErrorDetail(errorData.detail) || errorData.message || errorData.error || errorMessage;
+      // Ticket 28 Q2: the machine-readable `code` used to be read into scope here and
+      // then dropped on the floor. `error.response` cannot carry it -- `.json()` above
+      // has already drained the stream, so `error.response.json()` rejects downstream --
+      // so the three fields are lifted onto the Error itself.
+      errorCode = typeof errorData.code === 'string' ? errorData.code : null;
+      errorDetail = typeof errorData.detail === 'string' ? errorData.detail : null;
     } catch {
       errorMessage = response.statusText || `HTTP ${response.status}`;
     }
     
     const error = new Error(errorMessage);
     error.response = response;
+    error.status = response.status;
+    error.code = errorCode;
+    error.detail = errorDetail;
     throw error;
   }
   
@@ -138,7 +200,9 @@ const startRequest = () => {
   };
 };
 
-// Registers, unregisters or signs up a player
+// Registers, unregisters or signs up a player. A refusal is thrown, with the API's `code`.
+// An API older than League Manager refused with "success": false in a 200 instead; that is
+// thrown too, so the order in which the site and the API are released doesn't matter.
 const postChange = async (path, payload) => {
   const apiUrl = typeof ENV !== 'undefined' ? ENV.API_URL : 'http://0.0.0.0:8080';
   const request = startRequest();
@@ -149,7 +213,14 @@ const postChange = async (path, payload) => {
       body: JSON.stringify(payload),
       signal: request.signal
     }));
-    return await handleApiResponse(response);
+    const result = await handleApiResponse(response);
+    if (result?.success === false) {
+      const error = new Error(result.message || `The ${path.split('/').pop()} request was refused`);
+      error.refusal = result.message || null;
+      error.response = response;
+      throw error;
+    }
+    return result;
   } finally {
     request.done();
   }
@@ -157,8 +228,10 @@ const postChange = async (path, payload) => {
 
 // Why postChange failed. Unless the API refused the request (4xx), nobody knows whether
 // it was carried out: only the answer may have been lost, or it may still be running.
+// DB_BUSY is the exception: the API sends it only when nothing was saved.
 const getChangeError = (error, change, howToCheck) => {
-  if (error?.response?.status < 500) return getErrorMessage(error, change);
+  if (error?.refusal) return error.refusal;
+  if (error?.response?.status < 500 || error?.code === 'DB_BUSY') return getWireErrorMessage(error, change);
   return `We did not get an answer from the server. Your ${change} may have gone through, so please ${howToCheck} before you retry. If this keeps happening, ${getSupportContact()}.`;
 };
 
@@ -280,7 +353,8 @@ const validateToken = (token) => {
 const formatPhoneNumber = (phoneString) => {
   // Remove all non-numeric characters. The API returns phone_number as an
   // integer on some endpoints, so coerce instead of assuming a string.
-  const cleaned = String(phoneString ?? '').replace(/\D/g, '').slice(0, 10);
+  // The country code goes before the cut to 10 digits, or the last digit would.
+  const cleaned = String(phoneString ?? '').replace(/\D/g, '').replace(/^1(?=\d{10})/, '').slice(0, 10);
   
   // Format as xxx-xxx-xxxx
   if (cleaned.length <= 3) {
@@ -290,6 +364,45 @@ const formatPhoneNumber = (phoneString) => {
   } else {
     return `${cleaned.slice(0, 3)}-${cleaned.slice(3, 6)}-${cleaned.slice(6)}`;
   }
+};
+
+// For the input event of a phone number box: puts the dashes back after a change anywhere
+// in the number, keeps the cursor where the person is editing, and returns the new text.
+// `previous` is the text before the change. The box needs :value, not v-model, which
+// would already have replaced it, and no maxlength, which cuts a pasted "+1 (510) ...".
+const editPhoneNumber = (event, previous) => {
+  const box = event.target;
+  const digitsOf = (text) => text.replace(/\D/g, '');
+  const caret = box.selectionStart ?? box.value.length;
+  let before = digitsOf(box.value.slice(0, caret));
+  let after = digitsOf(box.value.slice(caret));
+  const old = digitsOf(previous);
+
+  // Only a dash was deleted, and it comes back: delete the digit behind it instead
+  if (before + after === old && box.value.length < previous.length) {
+    if (event.inputType === 'deleteContentBackward') before = before.slice(0, -1);
+    if (event.inputType === 'deleteContentForward') after = after.slice(1);
+  }
+
+  // No US area code starts with 1, so a 1 entered there is the country code. A 1 that is
+  // first because the digits before it were deleted stays: the person is correcting them.
+  const entered = before.startsWith('1') && !old.startsWith('1');
+  if (entered || /^1\d{10}/.test(before + after)) {
+    if (before) before = before.slice(1); else after = after.slice(1);
+  }
+
+  // In a full box a further digit is refused, instead of pushing out the last one
+  before = before.slice(0, Math.max(0, 10 - after.length));
+
+  const text = formatPhoneNumber(before + after);
+  if (box.value !== text) box.value = text;
+  // Safari would move the focus to a box that is filled in without it
+  if (document.activeElement === box) {
+    const count = before.length;
+    const position = count + (count > 3 ? 1 : 0) + (count > 6 ? 1 : 0);
+    box.setSelectionRange(position, position);
+  }
+  return text;
 };
 
 // Obfuscation decoders.

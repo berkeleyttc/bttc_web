@@ -7,7 +7,9 @@ const SCRIPTS = ['env.js', 'js/bttc-utils.js', 'signup/signup.js'];
 // The dialog can't be closed while a signup is being sent, so it must always end
 for (const [when, answer] of [
   ['worked', { body: { success: true } }],
-  ['was refused', { body: { success: false, message: 'Already signed up' } }],
+  ['worked, in the words of the newer API', { body: { message: 'ok' } }],
+  ['was refused', { status: 409, body: { detail: 'Already signed up', code: 'ALREADY_SIGNED_UP' } }],
+  ['was refused in a 200, as the older API does', { body: { success: false, message: 'Already signed up' } }],
   ['failed', { status: 500, body: {} }]
 ]) {
   test(`the forms can be used again after a signup ${when}`, async () => {
@@ -21,8 +23,8 @@ for (const [when, answer] of [
     assert.deepEqual(submitting, [false, false]);
     assert.equal(page.requests.filter((r) => r.url.endsWith('/player/signup')).length, 2);
     for (const [success, error] of [[app.dialogSuccessMessage, app.dialogErrorMessage], [app.successMessage, app.error]]) {
-      assert.equal(!!success.value, when === 'worked');
-      assert.equal(!!error.value, when !== 'worked');
+      assert.equal(!!success.value, when.startsWith('worked'));
+      assert.equal(!!error.value, !when.startsWith('worked'));
     }
   });
 }
@@ -52,4 +54,17 @@ test('signup errors are shown right above the buttons', () => {
   const { template } = loadPage(SCRIPTS).component('PlayerDialog');
   const error = template.indexOf('v-if="errorMessage"');
   assert.ok(error > template.indexOf('id="email"') && error < template.indexOf('class="dialog-buttons"'));
+});
+
+test('without env.js a search says that it cannot connect, or whom to contact when nobody is found', async () => {
+  let answer = () => { throw new TypeError('Failed to fetch'); };
+  const page = loadPage(SCRIPTS, { env: null, fetch: () => answer() });
+  const app = await page.setup('PlayerSignupApp');
+  const search = await page.setup('PlayerSearch', {}, (name, data) => (name === 'players-found' ? app.handlePlayersFound(data) : app.handleSearchError(data)));
+  search.searchInput.value = 'Able';
+  await search.handleSubmit({ preventDefault() {} });
+  assert.match(app.error.value, /Unable to connect/);
+  answer = () => ({ body: { players: [], total_found: 0, available_for_signup: 0 } });
+  await search.handleSubmit({ preventDefault() {} });
+  assert.match(app.error.value, /No players found.*contact BTTC support at [\d-]{12} \(TEXT ONLY\)/);
 });

@@ -27,10 +27,13 @@ const startFakeApi = async () => {
 };
 
 const loadFunction = (name, env) => {
-  for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET', 'BTTC_API_URL', 'BTTC_API_KEY']) {
+  for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET', 'BTTC_API_URL', 'BTTC_API_KEY', 'BTTC_API_DEV_URL', 'BTTC_DEV_API_KEY']) {
     delete process.env[key];
   }
   Object.assign(process.env, env);
+  // The tests must pass whichever way USE_DEV_API is set in netlify/functions/api.js
+  if (env.BTTC_API_URL) process.env.BTTC_API_DEV_URL = env.BTTC_API_URL;
+  if (env.BTTC_API_KEY) process.env.BTTC_DEV_API_KEY = env.BTTC_API_KEY;
   const file = path.join(__dirname, '..', 'netlify', 'functions', `${name}.js`);
   delete require.cache[require.resolve(file)];
   return require(file).handler;

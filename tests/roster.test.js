@@ -129,3 +129,60 @@ test('REGISTRATION_CLOSED hides the roster without asking the API', async () => 
   assert.equal(live.app.players.value.length, 0);
   assert.equal(live.page.requests.length, 0);
 });
+
+test('the countdown is in words, for a long refresh time too', async () => {
+  const at = async (seconds) => (await openRoster(() => ({ body: list(['Ann'], NOON) }), { env: { ROSTER_REFRESH_SECONDS: seconds } })).nextUpdateText.value;
+  assert.equal(await at(1), 'Next update in 1 second');
+  assert.equal(await at(45), 'Next update in 45 seconds');
+  assert.equal(await at(60), 'Next update in 1 minute');
+  assert.equal(await at(120), 'Next update in 2 minutes');
+  assert.equal(await at(150), 'Next update in 2m 30s');
+});
+
+test('a time that is missing or cannot be read does not break the table', async () => {
+  const roster = await openRoster(() => ({ body: list(['Ann'], NOON) }));
+  assert.equal(roster.formatDatePST('2026-12-25T06:00:00Z'), 'Dec 24, 2026, 10:00:00 PM PST');
+  assert.equal(roster.formatDatePST(null), '');
+  assert.equal(roster.formatDatePST('yesterday'), 'yesterday');
+  for (const event_date of [null, 'soon']) {
+    const page = await openRoster(() => ({ body: { roster: PLAYERS, capacity: capacity({ event_date, server_time: NOON }) } }));
+    assert.equal(page.formattedEventDate.value + page.eventDayOfWeek.value, '');
+  }
+});
+
+test('players without a rating are listed after those with one', async () => {
+  const roster = await openRoster(() => ({ body: { ...list([], NOON), roster: [{ full_name: 'Ann', rating: null }, { full_name: 'Bob', rating: 900 }, { full_name: 'Cara' }] } }));
+  assert.equal(Array.from(roster.players.value, (player) => player.full_name).join(), 'Bob,Ann,Cara');
+});
+
+test('an answer that is not a list of players is an error, not an empty roster', async () => {
+  const roster = await openRoster(() => ({ body: { roster: 'none' } }));
+  assert.match(roster.error.value, /Invalid roster data format/);
+});
+
+test('an older API that sends only the players is still shown', async () => {
+  const roster = await openRoster(() => ({ body: PLAYERS }));
+  assert.equal(roster.players.value.length, 1);
+  assert.equal(roster.shouldShowClosedMessage.value, false);
+  assert.equal(roster.isRegistrationOpen.value, true);
+});
+
+test('an older roster does not replace a newer one', async () => {
+  const live = await liveRoster(list(['Ann'], NOON));
+  const answer = (names) => ({ ok: true, status: 200, json: async () => list(names, NOON) });
+  let finishFirst;
+  live.page.context.fetch = () => new Promise((resolve) => { finishFirst = resolve; });
+  const first = live.app.fetchRoster();
+  live.page.context.fetch = async () => answer(['Ann', 'Bob', 'Cara']);
+  await live.app.fetchRoster();
+  finishFirst(answer([]));  // it was already on its way when the page stopped waiting for it
+  await first;
+  assert.equal(live.app.players.value.length, 3);
+});
+
+test('without env.js the page says that it cannot connect, and whom to contact', async () => {
+  const roster = await openRoster(() => { throw new TypeError('Failed to fetch'); }, { env: null });
+  assert.match(roster.error.value, /Unable to connect.*contact BTTC support at [\d-]{12} \(TEXT ONLY\)/);
+  assert.match(roster.supportPhone, /^[\d-]{12}$/);
+  assert.equal(roster.shouldShowClosedMessage.value, false);
+});
